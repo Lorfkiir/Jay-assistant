@@ -1,0 +1,51 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Автотесты (результат виден, но релиз не блокируют, отдельная проверка идёт в tests.yml)
+        continue-on-error: true
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check pytest pyyaml numpy "httpx[http2,socks]" requests
+          python -m pytest tests -q
+      - name: Закрытые данные сборки (источники новостей и фильтр) из секрета JAY_PRIVATE
+        shell: bash
+        env:
+          JAY_PRIVATE: ${{ secrets.JAY_PRIVATE }}
+        run: |
+          if [ -n "$JAY_PRIVATE" ]; then printf '%s' "$JAY_PRIVATE" > app/core/private.dat; echo "private.dat создан"; else echo "Секрет JAY_PRIVATE не задан: будет открытый набор источников"; fi
+      - name: Архив обновления и файлы установщика
+        shell: bash
+        run: python release/make_release.py "${{ github.ref_name }}"
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          $v = (Get-Content app/VERSION).Trim()
+          & $iscc "/DVersion=$v" release\jay.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC завершился с кодом $LASTEXITCODE" }
+      - name: Контрольные суммы
+        shell: bash
+        run: python release/make_release.py --sums
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Jay-Setup.exe
+            dist/Jay-update.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

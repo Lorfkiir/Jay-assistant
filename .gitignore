@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# закрытые данные сборки: в репозиторий не попадают
+app/core/private.dat
+private/
+private.json
+JAY_PRIVATE.txt

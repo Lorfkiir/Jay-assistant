@@ -1,0 +1,142 @@
+# Настройки по умолчанию и данные для инструментов.
+# То, что меняется в окне настроек, сохраняется в data/settings.json и перекрывает этот файл.
+# Ключи API здесь НЕ хранятся.
+
+provider: gemini
+stt_provider: auto          # auto | deepgram | gemini | openai
+model: ""                   # пусто = модель по умолчанию для выбранной нейросети
+proxy: ""                   # например socks5://127.0.0.1:10808
+city: "Москва"
+user_name: ""
+autostart: true
+on_top: false              # окно поверх всех окон
+
+voice:
+  hotkey: "ctrl+alt+j"       # «нажал и говори»: слушает без слова «Джей». Пусто - выключено
+  tts_rate: "+8%"          # скорость голоса: -10%, +0%, +8%, +18%
+  input_device: ""          # пусто = устройство по умолчанию
+  vad_mode: 2
+  sensitivity: 50           # 0..100
+  barge_in: true            # перебивать голосом: «Джей, стоп» или новый вопрос посреди ответа
+  early_barge: true         # замолкать сразу, как только прозвучало «Джей», не дожидаясь конца фразы
+  yield_mic: true           # не занимать микрофон, пока им пользуется другая программа (звонок, запись, игра)
+  duck: false               # приглушать голос Джея, пока говорит человек (на колонках эхо вызывает скачки громкости)
+  barge_margin_db: 12       # насколько громче шума должен быть голос, чтобы перебить (против эха колонок)
+  start_frames: 5
+  preroll_ms: 600
+  end_silence_ms: 450
+  name_silence_ms: 700      # пауза после короткой фразы (вероятно, только имя)
+  name_phrase_ms: 1000      # фраза короче этого считается "короткой"
+  min_phrase_ms: 300
+  max_phrase_ms: 20000
+  listen_timeout_s: 6
+  dialog_window_s: 3.5      # «можно без имени» после ответа: пара секунд
+  state_timeout_s: 25
+  echo_tail_ms: 400
+
+briefing:
+  enabled: true             # утренняя сводка: погода и новости по темам из «Памяти»
+  time: "00:00"             # сводка приходит при первом запуске Джея за день (не раньше этого времени) и больше в этот день не повторяется
+  speak: true               # озвучивать (иначе только в чате)
+  crypto: true              # курс биткоина, эфириума, TON и SOL с графиками в сводке
+  news_hours: 0             # тихие новости в чат раз в N часов днём; 0 — выключено
+
+wake:
+  variants: [джей, джэй, джай, жей, дэй, гей, jay, j, dj]
+  # нечёткое совпадение (1 опечатка) действует только для вариантов из 4+ букв
+  not_names: [дай, дней, джаз, джем, джип, джин]
+  # перед именем в начале фразы допускаются эти слова
+  prefixes: [эй, слушай, привет, окей, ок, ну, а, hey, ok]
+
+# Программы: имя -> другие названия, что запускать, какие процессы закрывать
+apps:
+  steam:
+    aliases: [стим, steam]
+    run: "steam://open/main"
+    processes: [steam.exe]
+  браузер:
+    aliases: [browser, интернет]
+    run: "https://ya.ru"
+    processes: []
+  дискорд:
+    aliases: [discord]
+    run: "discord://"
+    processes: [discord.exe]
+  телеграм:
+    aliases: [telegram, телега]
+    run: "tg://"
+    processes: [telegram.exe]
+  блокнот:
+    aliases: [notepad]
+    run: notepad.exe
+    processes: [notepad.exe]
+  калькулятор:
+    aliases: [calculator]
+    run: calc.exe
+    processes: [calculatorapp.exe, calc.exe]
+  диспетчер задач:
+    aliases: [task manager]
+    run: taskmgr.exe
+    processes: [taskmgr.exe]
+  проводник:
+    aliases: [explorer]
+    run: explorer.exe
+    processes: []
+  параметры:
+    aliases: [настройки windows]
+    run: "ms-settings:"
+    processes: []
+
+sites:
+  ютуб: "https://www.youtube.com"
+  вк: "https://vk.com"
+  яндекс: "https://ya.ru"
+  гугл: "https://www.google.com"
+  почта: "https://mail.google.com"
+
+search_url: "https://yandex.ru/search/?text={q}"
+
+# VPN: укажи ОДИН из способов
+update:                     # обновления с GitHub (раздел Releases)
+  repo: "Lorfkiir/Jay-assistant"   # репозиторий с релизами (владелец/имя). Пусто — обновления выключены
+  check: true               # проверять при запуске и раз в несколько часов
+  auto: true                # ставить найденную версию сам (перезапуск); false — только кнопка «Обновить»
+
+vpn:
+  windows_connection: ""    # имя подключения VPN в Windows (rasdial)
+  app_path: ""              # или путь к программе VPN
+  process: ""               # и имя её процесса для выключения, например v2rayN.exe
+
+# Сценарии: шаги - вызовы инструментов
+scenarios:
+  игровой режим:
+    description: "Игра без помех: уведомления выключены, высокая производительность"
+    steps:
+      - {tool: notifications, args: {state: "off"}}
+      - {tool: power_plan, args: {plan: high}}
+  режим работы:
+    description: "Работа: уведомления выключены, обычное питание, звук потише"
+    steps:
+      - {tool: notifications, args: {state: "off"}}
+      - {tool: power_plan, args: {plan: balanced}}
+      - {tool: set_volume, args: {level: 25}}
+  ночной режим:
+    description: "Вечер: тёмная тема, приглушённая яркость и звук, экономия энергии"
+    steps:
+      - {tool: screen, args: {action: dark}}
+      - {tool: screen, args: {action: brightness, level: 30}}
+      - {tool: set_volume, args: {level: 20}}
+      - {tool: power_plan, args: {plan: saver}}
+  обычный режим:
+    description: "Вернуть обычное: уведомления, питание, светлая тема, яркость и звук"
+    steps:
+      - {tool: notifications, args: {state: "on"}}
+      - {tool: power_plan, args: {plan: balanced}}
+      - {tool: screen, args: {action: light}}
+      - {tool: screen, args: {action: brightness, level: 70}}
+      - {tool: set_volume, args: {level: 40}}
+  приставка:
+    description: "Режим игровой приставки: телевизор и Steam Big Picture"
+    steps:
+      - {tool: steam_big_picture, args: {enable: true}}
+      - {tool: set_volume, args: {level: 60}}
