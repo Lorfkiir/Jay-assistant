@@ -7,6 +7,7 @@ import re
 import threading
 
 from . import paths
+from .text import fold
 from .util import read_json, write_json
 
 ALLOWED = ("open_app", "close_app", "open_website", "web_search", "set_volume", "mute", "media_key", "play_music",
@@ -26,8 +27,7 @@ STEP_WORDS = {
 }
 
 
-def key(name):
-    return re.sub(r"\s+", " ", str(name).lower().replace("ё", "е")).strip()
+key = fold
 
 
 def parse_step(text):

@@ -25,7 +25,7 @@ GROUPS = {
     "windows": (r"окн|сверни|разверни|раскладк|слева|справа|монитор|рабочий стол|вкладк|переключ|закрепи|экран|яркост|скриншот|тёмн|темн|ночн|"
                 r"полный экран|микрофон|наушник|колонк|вывод звук|прокрути|крути|вниз|вверх|рабочие столы",
                 ("list_windows", "switch_window", "arrange_windows", "focus_only", "virtual_desktop", "screen", "display_off", "shortcut", "open_system_tool",
-                 "browser_tab", "browser_tabs", "scroll", "mic_mute", "audio_output", "app_volume", "steam_big_picture", "keep_awake", "power_plan")),
+                 "browser_tabs", "scroll", "mic_mute", "audio_output", "app_volume", "steam_big_picture", "keep_awake", "power_plan")),
     "text": (r"перепиш|исправ|переведи|перевод|перескажи|выдел|буфер|текст|напиши|набери|продиктуй|письм|ответь|вежлив|короче|вставь|диктов|прочитай|о чём",
              ("selection_read", "selection_replace", "clipboard", "type_text", "dictation", "read_webpage")),
     "notes": (r"заметк|запиши|напомни|напоминан|список|покупк|будильник|таймер|через .{0,12}(?:минут|час|секунд)|календар|дел[ао]|каждый день|завтра в",

@@ -5,6 +5,7 @@ import threading
 import time
 
 from . import paths
+from .text import fold
 from .util import read_json, write_json
 
 KEEP, DAYS = 600, 30
@@ -47,7 +48,7 @@ class Journal:
         if when not in ranges:
             return "Ошибка: when = today, yesterday, week или any."
         lo, hi = ranges[when]
-        needle = " ".join(str(query).lower().split())
+        needle = fold(query)
         with self._lock:
             rows = [i for i in self.items if (lo is None or i["at"] >= lo.timestamp()) and (hi is None or i["at"] < hi.timestamp())
                     and (not needle or needle in i["text"].lower())]
@@ -59,7 +60,7 @@ class Journal:
 
     # ---------- закладки ----------
     def bookmark(self, action, name="", url=""):
-        name = " ".join(str(name).lower().split())[:40]
+        name = fold(name)[:40]
         with self._lock:
             if action == "list":
                 return "Закладки: " + ", ".join(sorted(self.marks)) + "." if self.marks else "Закладок пока нет."

@@ -6,6 +6,7 @@ import re
 import wave
 
 from core.net import ApiError, NetError
+from core.text import words
 from .base import ProviderError, model_unavailable
 from .catalog import SERVICES
 
@@ -33,8 +34,7 @@ def to_wav(pcm: bytes, rate: int = 16000) -> bytes:
     return out.getvalue()
 
 
-def _plain(text):
-    return " ".join(re.findall(r"\w+", text.lower().replace("ё", "е")))
+_plain = words
 
 
 def clean(text: str) -> str:

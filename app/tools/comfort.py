@@ -9,6 +9,7 @@ import threading
 import time
 
 from core import paths
+from core.text import fold
 from core.util import IS_WINDOWS, read_json, run, write_json
 
 log = logging.getLogger("comfort")
@@ -88,7 +89,7 @@ class Lists:
     @staticmethod
     def fold(text):
         """Для сравнения: без регистра, ё=е, дефис=пробел («Кока-кола» = «кока кола», «мёд» = «мед»)."""
-        return " ".join(str(text).lower().replace("ё", "е").replace("-", " ").split())
+        return fold(str(text).replace("-", " "))
 
     @staticmethod
     def key(name):

@@ -3,14 +3,15 @@ import difflib
 import re
 from pathlib import Path
 
+from core.text import words
+
 from . import win
 
 PROTECTED = {"explorer.exe", "csrss.exe", "winlogon.exe", "wininit.exe", "services.exe", "lsass.exe",
              "svchost.exe", "smss.exe", "dwm.exe", "system", "pythonw.exe", "python.exe", "jay.exe"}
 
 
-def norm(name: str) -> str:
-    return " ".join(re.findall(r"\w+", str(name).lower().replace("ё", "е")))
+norm = words
 
 
 class Apps:

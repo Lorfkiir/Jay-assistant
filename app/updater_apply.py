@@ -125,10 +125,8 @@ def apply(pid, home, zip_path, result_file, run_pip=True, relaunch=True):
         moved = True
         retry(lambda: os.replace(tmp / "app", app))
         cfg_old = old / "config.yaml"
-        if cfg_old.exists():
-            if (app / "config.yaml").exists():
-                shutil.copy2(app / "config.yaml", app / "config.yaml.new")
-            shutil.copy2(cfg_old, app / "config.yaml")
+        if cfg_old.exists():                                   # настройки пользователя живут в data/settings.json, а config.yaml — значения по умолчанию:
+            shutil.copy2(cfg_old, app / "config.yaml.old")     # берём новый (новые сценарии, программы, слова), а прежний кладём рядом на случай ручных правок
         if run_pip and file_hash(old / "requirements.txt") != file_hash(app / "requirements.txt"):
             log(home, "список библиотек изменился: pip install")
             py = home / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")

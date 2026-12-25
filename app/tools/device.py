@@ -169,6 +169,7 @@ SHORTCUTS = {
     "paste": ("ctrl+v", "Вставил."), "cut": ("ctrl+x", "Вырезал."), "save": ("ctrl+s", "Сохранил."), "find": ("ctrl+f", "Открыл поиск."),
     "new_tab": ("ctrl+t", "Открыл новую вкладку."), "close_tab": ("ctrl+w", "Закрыл вкладку."), "refresh": ("f5", "Обновил."),
     "reopen_tab": ("ctrl+shift+t", "Вернул закрытую вкладку."), "fullscreen": ("f11", "Переключил полный экран."),
+    "next_tab": ("ctrl+tab", "Следующая вкладка."), "prev_tab": ("ctrl+shift+tab", "Предыдущая вкладка."),
 }
 
 

@@ -98,10 +98,11 @@ class Info:
         """(текст для нейросети, поля карточки или None)."""
         place = None
         if not city:
-            point = self.locate()
-            if point:
-                place = ("твоём районе", point[0], point[1])
-            city = self.config.get("city", "")
+            city = self.config.get("city", "")                    # город из настроек главнее: так сказано в подсказке, а геолокация нужна только если его нет
+            if not city:
+                point = self.locate()
+                if point:
+                    place = ("твоём районе", point[0], point[1])
         if not place:
             if not city:
                 return "Ошибка: геолокация недоступна, а город в настройках не указан.", None

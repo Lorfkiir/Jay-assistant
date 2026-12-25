@@ -2,10 +2,23 @@
 import csv
 import io
 import os
+import time
 import webbrowser
+
+import ctypes
+from ctypes import wintypes
 
 from core.paths import APP_TITLE
 from core.util import IS_WINDOWS, powershell, run
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+
+class SHQUERYRBINFO(ctypes.Structure):
+    _pack_ = 1                                   # в заголовках Windows структура объявлена с pack(1): cbSize = 20, иначе вернётся E_INVALIDARG
+    _fields_ = [("cbSize", wintypes.DWORD), ("i64Size", ctypes.c_longlong), ("i64NumItems", ctypes.c_longlong)]
 
 
 def need_windows():
@@ -36,7 +49,6 @@ def press(*codes):
     """Нажать клавиши вместе. Для медиаклавиш и стрелок передаётся скан-код и флаг «расширенная» —
     без них часть плееров и браузеров нажатие игнорирует."""
     need_windows()
-    import ctypes
     import time
 
     user32 = ctypes.windll.user32
@@ -124,7 +136,8 @@ def set_default_output(device_id: str):
 # ---------------------------------------------------------------- окна и системные действия
 KEYS = {"win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "tab": 0x09, "esc": 0x1B, "enter": 0x0D,
         "space": 0x20, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "delete": 0x2E, "home": 0x24,
-        "end": 0x23, ".": 0xBE, "plus": 0xBB, "minus": 0xBD, "pageup": 0x21, "pagedown": 0x22, "prtsc": 0x2C, "backspace": 0x08, "f4": 0x73, "f5": 0x74, "f11": 0x7A, "f12": 0x7B}
+        "end": 0x23, ".": 0xBE, "plus": 0xBB, "minus": 0xBD, "pageup": 0x21, "pagedown": 0x22, "prtsc": 0x2C, "backspace": 0x08, "insert": 0x2D, ",": 0xBC, "/": 0xBF, "[": 0xDB, "]": 0xDD, "\\": 0xDC, ";": 0xBA, "'": 0xDE, "-": 0xBD, "=": 0xBB, "`": 0xC0}
+KEYS.update({f"f{n}": 0x6F + n for n in range(1, 25)})              # F1..F24
 
 
 def hotkey(combo: str):
@@ -133,7 +146,7 @@ def hotkey(combo: str):
     for part in str(combo).lower().replace(" ", "").split("+"):
         if part in KEYS:
             codes.append(KEYS[part])
-        elif len(part) == 1 and part.isalnum():
+        elif len(part) == 1 and part.isascii() and part.isalnum():     # кириллица дала бы чужой код клавиши (ctrl+с → Page Up)
             codes.append(ord(part.upper()))
         else:
             raise ValueError(f"неизвестная клавиша «{part}»")
@@ -146,8 +159,6 @@ def windows(open_only=False, names=True):
     """[(hwnd, заголовок, процесс)] видимых окон верхнего уровня, сверху вниз. Окно Jay не включается.
     open_only — без свёрнутых; names=False — не искать имя процесса (быстрее, нужно только для геометрии)."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     user32, kernel = ctypes.windll.user32, ctypes.windll.kernel32
     out = []
@@ -186,7 +197,6 @@ def windows(open_only=False, names=True):
 
 def window_action(hwnd: int, action: str):
     need_windows()
-    import ctypes
 
     user32 = ctypes.windll.user32
     if action == "minimize":
@@ -209,22 +219,15 @@ def window_action(hwnd: int, action: str):
 def work_areas():
     """Рабочие области мониторов (без панели задач): [(left, top, right, bottom)], основной монитор первым."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     user32 = ctypes.windll.user32
-
-    class Info(ctypes.Structure):
-        _pack_ = 1                                       # SHQUERYRBINFO объявлена с pack(1): cbSize = 20, иначе Windows вернёт E_INVALIDARG
-        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
-                    ("dwFlags", wintypes.DWORD)]
 
     found = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
     def each(monitor, _dc, _rect, _param):
-        info = Info()
-        info.cbSize = ctypes.sizeof(Info)
+        info = MONITORINFO()
+        info.cbSize = ctypes.sizeof(MONITORINFO)
         if user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
             w = info.rcWork
             found.append((bool(info.dwFlags & 1), (w.left, w.top, w.right, w.bottom)))
@@ -238,8 +241,6 @@ def work_areas():
 def move_window(hwnd: int, rect):
     """Ставит окно в прямоугольник (x, y, w, h), учитывая невидимые рамки Windows 10/11."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     user32 = ctypes.windll.user32
     x, y, w, h = [int(v) for v in rect]
@@ -257,8 +258,6 @@ def move_window(hwnd: int, rect):
 def own_window(title: str) -> int:
     """Окно самого Джея: по заголовку, а если не нашлось — любое видимое окно верхнего уровня нашего процесса."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     user32 = ctypes.windll.user32
     hwnd = user32.FindWindowW(None, title)
@@ -284,7 +283,6 @@ def own_window(title: str) -> int:
 def set_topmost(title: str, enable: bool):
     """Поверх всех окон средствами Windows (надёжнее, чем одно свойство окна)."""
     need_windows()
-    import ctypes
 
     user32 = ctypes.windll.user32
     hwnd = own_window(title)
@@ -294,23 +292,78 @@ def set_topmost(title: str, enable: bool):
     return bool(hwnd)
 
 
-def get_clipboard() -> str:
-    code, out = powershell("Get-Clipboard -Raw")
-    return out.strip() if code == 0 else ""
+CF_UNICODETEXT = 13
+
+
+def _clipboard_api():
+    """Свои экземпляры user32/kernel32 с точными типами (64-битные дескрипторы): общий windll не меняем."""
+    user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    user32.OpenClipboard.argtypes, user32.OpenClipboard.restype = [wintypes.HWND], wintypes.BOOL
+    user32.CloseClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.IsClipboardFormatAvailable.argtypes, user32.IsClipboardFormatAvailable.restype = [wintypes.UINT], wintypes.BOOL
+    user32.GetClipboardData.argtypes, user32.GetClipboardData.restype = [wintypes.UINT], wintypes.HANDLE
+    user32.SetClipboardData.argtypes, user32.SetClipboardData.restype = [wintypes.UINT, wintypes.HANDLE], wintypes.HANDLE
+    kernel32.GlobalAlloc.argtypes, kernel32.GlobalAlloc.restype = [wintypes.UINT, ctypes.c_size_t], wintypes.HANDLE
+    kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [wintypes.HANDLE], ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes, kernel32.GlobalUnlock.restype = [wintypes.HANDLE], wintypes.BOOL
+    kernel32.GlobalFree.argtypes, kernel32.GlobalFree.restype = [wintypes.HANDLE], wintypes.HANDLE
+    return user32, kernel32
+
+
+def _open_clipboard(user32, attempts=10):
+    for _ in range(attempts):                    # буфер на мгновение бывает занят другой программой
+        if user32.OpenClipboard(None):
+            return True
+        time.sleep(0.03)
+    return False
+
+
+def get_clipboard():
+    """Текст из буфера обмена. None — там не текст (картинка, файлы) или буфер занят: так вызывающий не затрёт чужое содержимое."""
+    need_windows()
+    user32, kernel32 = _clipboard_api()
+    if not _open_clipboard(user32):
+        return None
+    try:
+        if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+            return None
+        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        pointer = kernel32.GlobalLock(handle) if handle else None
+        if not pointer:
+            return None
+        try:
+            return ctypes.wstring_at(pointer)
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
 
 
 def set_clipboard(text: str):
     need_windows()
-    import subprocess
-
-    from core.util import NO_WINDOW
-
-    subprocess.run(["clip.exe"], input=str(text).encode("utf-16le"), creationflags=NO_WINDOW, timeout=10)
+    user32, kernel32 = _clipboard_api()
+    data = (str(text) + "\0").encode("utf-16le")
+    handle = kernel32.GlobalAlloc(0x0002, len(data))                       # GMEM_MOVEABLE
+    if not handle:
+        raise OSError("нет памяти для буфера обмена")
+    pointer = kernel32.GlobalLock(handle)
+    ctypes.memmove(pointer, data, len(data))
+    kernel32.GlobalUnlock(handle)
+    if not _open_clipboard(user32):
+        kernel32.GlobalFree(handle)
+        raise OSError("буфер обмена занят другой программой")
+    try:
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+            kernel32.GlobalFree(handle)
+            raise OSError("не удалось записать в буфер обмена")
+    finally:
+        user32.CloseClipboard()
 
 
 def lock():
     need_windows()
-    import ctypes
 
     ctypes.windll.user32.LockWorkStation()
 
@@ -318,20 +371,23 @@ def lock():
 def power(action: str, delay: int = 30):
     need_windows()
     if action == "sleep":
-        run(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
-    elif action in ("shutdown", "restart"):
-        run(["shutdown", "/s" if action == "shutdown" else "/r", "/t", str(max(0, int(delay)))])
-    elif action == "hibernate":
-        run(["shutdown", "/h"])
-    elif action == "cancel":
-        run(["shutdown", "/a"])
-    else:
+        if not ctypes.WinDLL("powrprof").SetSuspendState(0, 0, 0):          # (гибернация, принудительно, без будильников)
+            raise RuntimeError("Windows не смогла уйти в сон")
+        return
+    commands = {"shutdown": ["shutdown", "/s", "/t", str(max(0, int(delay)))], "restart": ["shutdown", "/r", "/t", str(max(0, int(delay)))],
+                "hibernate": ["shutdown", "/h"], "cancel": ["shutdown", "/a"]}
+    if action not in commands:
         raise ValueError("действие: sleep, hibernate, shutdown, restart, cancel")
+    code, out = run(commands[action])
+    if code != 0 and action != "cancel":                                    # «отменять нечего» для cancel — не ошибка
+        raise RuntimeError(f"Windows отказала: {out.strip()[:120] or code}")
 
 
 def signout():
     need_windows()
-    run(["shutdown", "/l"])
+    code, out = run(["shutdown", "/l"])
+    if code != 0:
+        raise RuntimeError(f"Windows отказала: {out.strip()[:120] or code}")
 
 
 def brightness(level=None):
@@ -355,25 +411,27 @@ def dark_mode(enable: bool):
              "/t", "REG_DWORD", "/d", str(value), "/f"])
 
 
+def recycle_info():
+    """(предметов, байт) в корзине или None, если узнать не удалось."""
+    if not IS_WINDOWS:
+        return None
+    info = SHQUERYRBINFO()
+    info.cbSize = ctypes.sizeof(SHQUERYRBINFO)
+    if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)) == 0:
+        return int(info.i64NumItems), int(info.i64Size)
+    return None
+
+
 def recycle_items():
     """Сколько предметов в корзине (None — не удалось узнать)."""
-    import ctypes
-
-    class Info(ctypes.Structure):
-        _fields_ = [("cb", ctypes.c_ulong), ("size", ctypes.c_longlong), ("items", ctypes.c_longlong)]
-
-    info = Info()
-    info.cb = ctypes.sizeof(info)
-    if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)) == 0:
-        return int(info.items)
-    return None
+    info = recycle_info()
+    return None if info is None else info[0]
 
 
 def empty_recycle_bin():
     """True — корзина пуста (очищена сейчас или уже была пуста), False — реально не вышло.
     Раньше успех судили по коду PowerShell: он бывает ненулевым, даже когда корзина очистилась, и Джей говорил «не удалось»."""
     need_windows()
-    import ctypes
 
     before = recycle_items()
     if before == 0:
@@ -404,8 +462,6 @@ def mic_mute(enable: bool):
 def fullscreen_active():
     """True, если поверх всего окно «на весь экран» (игра, видео): питомец в это время прячется."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     user32 = ctypes.windll.user32
     hwnd = user32.GetForegroundWindow()
@@ -416,15 +472,12 @@ def fullscreen_active():
     if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
         return False
 
-    class Info(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
-
-    user32.MonitorFromWindow.restype = wintypes.HANDLE
-    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
-    user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Info)]
-    mon = user32.MonitorFromWindow(hwnd, 2)
-    info = Info()
-    info.cbSize = ctypes.sizeof(Info)
+    mon_from_window = ctypes.WinDLL("user32").MonitorFromWindow           # свой экземпляр: общий windll не трогаем, иначе ломается work_areas
+    mon_from_window.restype = wintypes.HANDLE
+    mon_from_window.argtypes = [wintypes.HWND, wintypes.DWORD]
+    mon = mon_from_window(hwnd, 2)
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(MONITORINFO)
     if not mon or not user32.GetMonitorInfoW(mon, ctypes.byref(info)):
         return False
     rect = wintypes.RECT()
@@ -436,8 +489,6 @@ def fullscreen_active():
 def user_idle_seconds():
     """Сколько секунд пользователь ничего не нажимал и не двигал мышью."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     class Info(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
@@ -453,8 +504,6 @@ def user_idle_seconds():
 def battery():
     """(процент заряда или None, на зарядке ли). У настольных ПК без батареи — (None, True)."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     class Status(ctypes.Structure):
         _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte), ("BatteryLifePercent", ctypes.c_ubyte),
@@ -470,8 +519,6 @@ def battery():
 def foreground_process():
     """Имя программы (например chrome.exe), в которой человек работает прямо сейчас; '' если не определить. Окно самого Джея не считается."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     user32, kernel = ctypes.windll.user32, ctypes.windll.kernel32
     hwnd = user32.GetForegroundWindow()
@@ -498,7 +545,6 @@ def foreground_process():
 def foreground_title():
     """Заголовок окна, в котором человек работает сейчас ('' если не определить)."""
     need_windows()
-    import ctypes
 
     user32 = ctypes.windll.user32
     hwnd = user32.GetForegroundWindow()
@@ -513,7 +559,6 @@ def foreground_title():
 def memory_status():
     """(занято %, всего ГБ, свободно ГБ)."""
     need_windows()
-    import ctypes
 
     class Status(ctypes.Structure):
         _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
@@ -528,8 +573,6 @@ def memory_status():
 def cpu_times():
     """(простой, ядро, пользователь) в условных тиках; загрузка процессора считается по разности двух замеров."""
     need_windows()
-    import ctypes
-    from ctypes import wintypes
 
     idle, kern, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
     ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user))
@@ -538,7 +581,6 @@ def cpu_times():
 
 def uptime_seconds():
     need_windows()
-    import ctypes
 
     ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
     return ctypes.windll.kernel32.GetTickCount64() / 1000
@@ -547,7 +589,6 @@ def uptime_seconds():
 def display_off():
     """Погасить экран (компьютер продолжает работать: музыка и загрузки не прерываются). Включится от движения мыши."""
     need_windows()
-    import ctypes
 
     ctypes.windll.user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2)         # HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, выкл.
 
@@ -555,7 +596,6 @@ def display_off():
 def awake_flags(on):
     """Не давать компьютеру и экрану засыпать, пока вызвавший поток жив (SetThreadExecutionState действует на поток)."""
     need_windows()
-    import ctypes
 
     ES_CONTINUOUS, ES_SYSTEM, ES_DISPLAY = 0x80000000, 0x1, 0x2
     ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM | ES_DISPLAY if on else ES_CONTINUOUS)
@@ -564,7 +604,6 @@ def awake_flags(on):
 def wheel(clicks):
     """Прокрутка колёсиком под курсором: clicks > 0 — вверх, < 0 — вниз (один клик = одна «засечка» мыши)."""
     need_windows()
-    import ctypes
 
     ctypes.windll.user32.mouse_event(0x0800, 0, 0, int(clicks) * 120 & 0xFFFFFFFF, 0)       # MOUSEEVENTF_WHEEL
 

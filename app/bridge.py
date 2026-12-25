@@ -12,6 +12,7 @@ class Bridge:
         self.queue = collections.deque(maxlen=limit)
         self.latest = {}                  # частые события: важно только последнее
         self.window = None
+        self._retry = []                  # пачка, которую не удалось доставить: уходит первой, мимо ограниченной очереди
         self._ready = threading.Event()
         self._wake = threading.Event()
         self._lock = threading.Lock()
@@ -34,7 +35,8 @@ class Bridge:
 
     def drain(self):
         with self._lock:
-            batch = list(self.queue) + [[k, v] for k, v in self.latest.items()]
+            batch = self._retry + list(self.queue) + [[k, v] for k, v in self.latest.items()]
+            self._retry = []
             self.queue.clear()
             self.latest.clear()
         return batch
@@ -51,7 +53,7 @@ class Bridge:
                     self.window.evaluate_js(f"window.jayEvents({json.dumps(batch, ensure_ascii=False)})")
                 except Exception as e:
                     log.warning("интерфейс: %s", e)
-                    with self._lock:                         # вернуть пачку в начало очереди, чтобы карточки и ответы не пропали
-                        self.queue.extendleft(reversed(batch))
+                    with self._lock:                         # сохранить пачку, чтобы карточки и ответы не пропали (без потерь из-за maxlen)
+                        self._retry = batch + self._retry
                     stop.wait(1)
             stop.wait(0.05)

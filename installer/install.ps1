@@ -491,8 +491,8 @@ $work = {
         if (Test-Path "$JayHome\app") { Remove-Item "$JayHome\app" -Recurse -Force }
         Copy-Item "$Source\app" "$JayHome\app" -Recurse -Force
         if ($oldConfig) {
-            Copy-Item "$JayHome\app\config.yaml" "$JayHome\app\config.yaml.new" -Force
-            [IO.File]::WriteAllBytes("$JayHome\app\config.yaml", $oldConfig)
+            # Настройки пользователя лежат в data\settings.json, а config.yaml - значения по умолчанию: берём новый, прежний кладём рядом
+            [IO.File]::WriteAllBytes("$JayHome\app\config.yaml.old", $oldConfig)
         }
         Copy-Item "$Source\installer\uninstall.ps1", "$Source\installer\uninstall.vbs", "$Source\installer\setup_assets.py", "$Source\installer\Jay.cs" $JayHome -Force
 

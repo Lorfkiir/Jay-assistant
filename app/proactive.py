@@ -7,7 +7,7 @@ import shutil
 import time
 
 from core import paths
-from core.util import read_json, write_json
+from core.util import human_size, read_json, write_json
 
 log = logging.getLogger("proactive")
 
@@ -15,10 +15,6 @@ DEFAULTS = {"enabled": True, "battery": True, "disk": True, "habits": True, "eve
 BATTERY_LEVELS = (15, 7)                 # на каком проценте предупредить (по разу на уровень за разряд)
 DISK_MIN_GB, DISK_MIN_PCT = 15, 8
 HABIT_MIN = 4                            # сколько раз надо запустить программу в это время, чтобы это стало привычкой
-
-
-def human_gb(n):
-    return f"{n / 2**30:.0f} ГБ"
 
 
 class Proactive:
@@ -90,7 +86,7 @@ class Proactive:
         if total <= 0 or (free > DISK_MIN_GB * 2**30 and free / total > DISK_MIN_PCT / 100):
             return None
         self.state["disk_day"] = today
-        return f"На системном диске осталось {human_gb(free)}. Хочешь, проверю, что можно безопасно очистить?", True
+        return f"На системном диске осталось {human_size(free)}. Хочешь, проверю, что можно безопасно очистить?", True
 
     def check_evening(self):
         at = str(self.opt("evening") or "").strip()

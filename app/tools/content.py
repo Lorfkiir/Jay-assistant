@@ -7,6 +7,9 @@ import time
 import zipfile
 from pathlib import Path
 
+from core.safety import RISKY
+from core.text import fold
+
 log = logging.getLogger("content")
 
 TEXT_EXT = {".txt", ".md", ".csv", ".log", ".json", ".rtf", ".xml", ".html", ".htm", ".yaml", ".yml", ".ini", ".srt"}
@@ -15,12 +18,10 @@ SKIP_DIRS = {"node_modules", ".git", "__pycache__", "venv", ".venv", "site-packa
 MAX_BYTES = 40 * 1024 * 1024
 MAX_CHARS = 300_000
 MAX_DEPTH = 4
-RISKY = {".py", ".pyw", ".url", ".chm", ".docm", ".xlsm", ".pptm", ".wsh", ".inf", ".application", ".appref-ms", ".settingcontent-ms", ".psm1", ".iso", ".vhd", ".vhdx", ".pif", ".cpl", ".msc", ".msp", ".ws", ".sct", ".sys", ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".lnk", ".reg", ".hta", ".jar", ".dll"}
 TAG = re.compile(r"<[^>]+>")
 
 
-def norm(text):
-    return str(text).lower().replace("ё", "е")
+norm = fold
 
 
 def xml_text(raw):

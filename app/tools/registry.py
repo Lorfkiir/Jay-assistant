@@ -67,10 +67,11 @@ UNTRUSTED = frozenset(("read_webpage", "search_internet", "get_news", "clipboard
                        "read_notes", "now_playing", "list_windows", "active_window", "selection_read", "code_read", "code_search"))
 # Пока в этой реплике читалось что-то снаружи, эти действия без отдельного ответа человека не выполняются.
 GUARDED = frozenset(("browser_tabs", "press_keys", "type_text", "run_steps", "power", "vpn", "close_app", "files_confirm", "remember_fact", "set_preference",
-                     "save_scenario", "empty_recycle_bin", "code_apply", "code_run", "code_test"))
+                     "save_scenario", "empty_recycle_bin", "code_apply", "code_run", "code_test", "code_undo", "cleanup_confirm",
+                     "security_stop", "defender_quarantine", "defender_scan"))
 
 
-BIG = {"selection_read": 12500}      # целиком прочитанная страница или документ не должна обрезаться на 3000
+BIG = {"selection_read": 12500, "code_read": 24500, "read_webpage": 8500, "get_news": 6000}      # документ, файл или страница не должны обрезаться на 3000
 
 
 class Registry:

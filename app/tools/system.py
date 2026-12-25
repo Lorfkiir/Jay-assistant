@@ -3,6 +3,8 @@ import os
 import time
 from pathlib import Path
 
+from core.util import user_home
+
 from . import layout as grid
 from .apps import norm
 
@@ -161,18 +163,6 @@ def register(reg, backend, memory, jay_window, launch=lambda name: "", sleep=tim
         backend.hotkey("ctrl+v")
         return "Вставил текст в активное окно."
 
-    def power(action, delay_seconds=30):
-        if action == "lock":
-            backend.lock()
-            return "Заблокировал."
-        if action not in ("sleep", "cancel", "shutdown", "restart"):
-            return "Ошибка: action = lock, sleep, shutdown, restart, cancel."
-        delay_seconds = max(5, min(3600, int(delay_seconds)))
-        backend.power(action, delay_seconds)
-        return {"sleep": "Перевожу в сон.", "cancel": "Отменил выключение.",
-                "shutdown": f"Выключу компьютер через {delay_seconds} с.",
-                "restart": f"Перезагружу через {delay_seconds} с."}[action]
-
     def screen(action, level=None, change=None):
         if action == "screenshot":
             backend.hotkey("win+prtsc")
@@ -197,7 +187,7 @@ def register(reg, backend, memory, jay_window, launch=lambda name: "", sleep=tim
 
     def open_folder(name):
         key = FOLDERS.get(norm(name))
-        home = Path(os.environ.get("USERPROFILE", str(Path.home())))
+        home = user_home()
         if key:
             backend.launch(str(home / key))
             return f"Открыл папку «{name}»."
@@ -349,9 +339,6 @@ def register(reg, backend, memory, jay_window, launch=lambda name: "", sleep=tim
     reg.add("clipboard", "Прочитать или записать буфер обмена", clipboard,
             {"action": (s, "read или write", True), "text": (s, "текст для write", False)})
     reg.add("type_text", "Напечатать (вставить) текст в активное окно", type_text, {"text": (s, "текст", True)})
-    reg.add("power", "Питание: lock, sleep, shutdown, restart, cancel. Выключение и перезагрузку — только по "
-            "явной просьбе", power, {"action": (s, "lock, sleep, shutdown, restart, cancel", True),
-                                     "delay_seconds": (i, "задержка для shutdown/restart, по умолчанию 30", False)})
     reg.add("screen", "Экран: screenshot, snip, brightness (level 0-100), dark, light", screen,
             {"action": (s, "действие", True), "level": (i, "яркость 0-100", False), "change": (i, "на сколько изменить яркость, + или -", False)})
     reg.add("open_folder", "Открыть папку: загрузки, документы, рабочий стол, картинки, музыка, видео или путь",

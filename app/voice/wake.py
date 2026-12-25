@@ -4,6 +4,8 @@
 """
 import re
 
+from core.text import fold
+
 DEFAULTS = {"variants": ["джей", "джэй", "джай", "жей", "дэй", "гей", "jay", "j", "dj"],
             "not_names": ["дай", "дней", "джаз", "джем", "джип", "джин"],
             "prefixes": ["эй", "слушай", "привет", "окей", "ок", "ну", "а", "hey", "ok"]}
@@ -23,8 +25,7 @@ def levenshtein(a: str, b: str) -> int:
     return row[-1]
 
 
-def _norm(word):
-    return str(word).lower().replace("ё", "е")
+_norm = fold
 
 
 class Wake:

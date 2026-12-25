@@ -19,6 +19,23 @@ def read_json(path: Path, default):
     return value
 
 
+def user_home() -> Path:
+    """Домашняя папка пользователя (одна функция вместо четырёх копий)."""
+    return Path(os.environ.get("USERPROFILE", str(Path.home())))
+
+
+def human_size(n) -> str:
+    """«1,5 КБ», «300 МБ», «5,0 ГБ»; None — «—»."""
+    if n is None:
+        return "—"
+    n = float(n)
+    for unit in ("Б", "КБ", "МБ", "ГБ", "ТБ"):
+        if n < 1024 or unit == "ТБ":
+            text = f"{n:.0f}" if unit == "Б" or n >= 100 else f"{n:.1f}".replace(".", ",")
+            return f"{text} {unit}"
+        n /= 1024
+
+
 def write_json(path: Path, value) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -27,16 +44,30 @@ def write_json(path: Path, value) -> None:
     os.replace(tmp, path)
 
 
+def oem_encoding():
+    """Кодовая страница консольных программ (на русской Windows cp866)."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+            return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
+        except (AttributeError, OSError):
+            pass
+    return "cp866"
+
+
+def decode_output(raw: bytes) -> str:
+    """Вывод программы: сначала UTF-8 (так отвечает PowerShell, мы это просим), иначе кодовая страница консоли.
+    Раньше третьей попыткой была cp1251, но cp866 разбирает любые байты, и она никогда не срабатывала."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode(oem_encoding(), "replace")
+
+
 def run(args, timeout=10, low=False):
     """Запуск без консольного окна. Возвращает (код, вывод). low=True: пониженный приоритет."""
     p = subprocess.run(args, capture_output=True, timeout=timeout, creationflags=NO_WINDOW | (BELOW_NORMAL if low else 0))
-    raw = p.stdout + p.stderr
-    for enc in ("utf-8", "cp866", "cp1251"):
-        try:
-            return p.returncode, raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return p.returncode, raw.decode("utf-8", "replace")
+    return p.returncode, decode_output(p.stdout + p.stderr)
 
 
 def powershell(script: str, timeout=10, low=False):

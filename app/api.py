@@ -62,7 +62,7 @@ class Api:
             "local_wake": bool(c.get("voice.local_wake", True)),
             "local_model": bool(self._safe(spotter.installed, False)) and bool(self._safe(spotter.package_available, False)),
             "voice_interrupt": bool(c.get("voice.barge_in", True)),
-            "yield_mic": bool(c.get("voice.yield_mic", True)),
+            "yield_mic": bool(c.get("voice.yield_mic", False)),
             "hotkey": c.get("voice.hotkey", "ctrl+alt+j") or "",
             "voice_ready": bool(self._safe(piper.installed, [])),
             "turbo": bool(c.get("turbo", False)),

@@ -8,7 +8,8 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from core.util import powershell
+from core.safety import RISKY, is_risky
+from core.util import human_size, powershell, user_home
 
 FOLDERS = {"загрузки": "Downloads", "downloads": "Downloads", "документы": "Documents", "documents": "Documents",
            "рабочий стол": "Desktop", "desktop": "Desktop", "картинки": "Pictures", "изображения": "Pictures",
@@ -38,10 +39,6 @@ SKIP_DEEP = {"node_modules", ".git", "__pycache__", "venv", ".venv", "site-packa
 MAX_SCAN, DEEP_SECONDS, DEEP_DEPTH = 40000, 4.0, 4
 
 
-def user_home():
-    return Path(os.environ.get("USERPROFILE", str(Path.home())))
-
-
 def roots(home=None):
     home = Path(home) if home else user_home()
     return [home / name for name in TITLES]
@@ -54,13 +51,6 @@ def allowed(path, home=None):
         return any(target == r.resolve() or r.resolve() in target.parents for r in roots(home))
     except (OSError, ValueError):
         return False
-
-
-def human_size(n):
-    for unit in ("Б", "КБ", "МБ", "ГБ"):
-        if n < 1024 or unit == "ГБ":
-            return f"{n:.0f} {unit}" if unit == "Б" else f"{n:.1f} {unit}"
-        n /= 1024
 
 
 def file_url(path, scheme="file"):
@@ -90,8 +80,6 @@ def trash_windows(paths):
             pass
 
 
-RISKY = {".py", ".pyw", ".url", ".chm", ".docm", ".xlsm", ".pptm", ".wsh", ".inf", ".application", ".appref-ms", ".settingcontent-ms", ".psm1", ".iso", ".vhd", ".vhdx", ".pif", ".gadget", ".cpl", ".msc", ".msp", ".ws", ".sct", ".dll", ".sys", ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".lnk", ".reg", ".hta",
-         ".jar", ".appx", ".msix"}
 
 
 class Files:
@@ -301,6 +289,8 @@ class Files:
                 if not src.exists() or not allowed(src, self.home):
                     continue
                 folder.mkdir(parents=True, exist_ok=True)
+                if src.parent == folder and plan["action"] != "copy":
+                    continue                                              # уже лежит там, куда переносим: не плодим «имя (2)»
                 target = folder / src.name
                 n = 2
                 while target.exists():
@@ -325,6 +315,9 @@ class Files:
             return f"Ошибка: {e}"
         if not items:
             return "Подходящего файла не нашёл."
+        items = [(e, s) for e, s in items if not is_risky(e.name)]          # ссылка «Открыть» на программу или скрипт — тот же запуск, что open_file запрещает
+        if not items:
+            return "Подходящего файла не нашёл (программы и скрипты я не показываю)."
         entry, st = items[0]
         self.chat(f"**{entry.name}** · {human_size(st.st_size)}\n"
                   f"[Открыть]({file_url(entry)}) · [Показать в папке]({file_url(entry.parent, 'folder')})")

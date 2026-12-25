@@ -49,13 +49,6 @@ def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, b
         backend.open_url(url)
         return f"Открыл {url}."
 
-    def browser_tab(action):
-        keys = {"new": (0x11, 0x54), "close": (0x11, 0x57), "next": (0x11, 0x09), "reopen": (0x11, 0x10, 0x54)}
-        if action not in keys:
-            return "Ошибка: action = new, close, next или reopen."
-        backend.press(*keys[action])
-        return "Готово."
-
     def web_search(query, youtube=False):
         template = ("https://www.youtube.com/results?search_query={q}" if youtube
                     else config.get("search_url", "https://yandex.ru/search/?text={q}"))
@@ -239,8 +232,8 @@ def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, b
     reg.add("open_app", "Открыть приложение или игру на компьютере", apps.open, {"name": (s, "название", True)})
     reg.add("close_app", "Закрыть приложение (только точное название)", apps.close, {"name": (s, "название", True)})
     reg.add("open_website", "Открыть сайт в браузере", open_website, {"address": (s, "домен, URL или название", True)})
-    reg.add("browser_tab", "Вкладки браузера", browser_tab, {"action": (s, "new, close, next, reopen", True)})
-    reg.add("web_search", "Поиск в интернете или на YouTube (открывает браузер)", web_search,
+    reg.add("web_search", "Только ОТКРЫТЬ страницу поиска в браузере или на YouTube, когда человек просит показать результаты самому. "
+            "Чтобы узнать ответ, используй search_internet", web_search,
             {"query": (s, "запрос", True), "youtube": (b, "искать на YouTube", False)})
     reg.add("search_internet", "Найти в интернете свежую информацию и вернуть найденное (новости, факты, цены, "
             "события, всё, чего ты можешь не знать). Результат читай сам и отвечай своими словами", web.search,
@@ -352,13 +345,11 @@ def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, b
             parts.append(info.busy())
         except Exception:
             pass
-        if device is not None:
-            parts.append(device.disks())
-        return " ".join(p for p in parts if p)
+        return " ".join(p for p in parts if p)             # диск уже входит в info.system()
 
     reg.add("health_check", "Общее состояние компьютера: память, диск, батарея и что больше всего нагружает. «Как там мой комп», «почему тормозит», «проверь систему»",
             health_check, timeout=40)
-    reg.add("get_summary", "Прочитать «Сводку»: программы, частые запуски, факты", get_summary)
+    reg.add("get_summary", "Что я помню о человеке: его программы, частые запуски, факты (это не новости и не утренняя сводка — для неё show_briefing)", get_summary)
     reg.add("remember_fact", "Сохранить факт о пользователе", remember_fact, {"fact": (s, "короткий факт", True)})
     reg.add("forget_fact", "Удалить факт о пользователе", forget_fact, {"text": (s, "часть текста факта", True)})
     system.register(reg, backend, memory, jay_window, launch=apps.open)
@@ -483,7 +474,7 @@ def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, b
                 {"when": (s, "время 22:00 или дата и время 2026-12-25 09:30", True), "text": (s, "о чём напомнить", True),
                  "repeat": (s, "daily, weekdays, weekly или пусто", False)})
     files.register(reg, backend, chat, turns=turns)
-    code.register(reg, backend, config, chat)
+    code.register(reg, backend, config, chat, turns=turns)
     files_obj = reg.tools.get("open_file")
     if files_obj and hasattr(files_obj.fn, "__self__"):
         search = ContentSearch(files_obj.fn.__self__)

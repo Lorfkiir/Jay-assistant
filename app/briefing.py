@@ -6,6 +6,7 @@
 import datetime
 import logging
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -31,6 +32,7 @@ class Briefing:
         self.state = read_json(self.path, {})
         self.started = clock()
         self.running = False
+        self._guard = threading.Lock()
         self._extra = None        # погода, курсы и крипта, собранные заранее (одновременно) для текущей сводки
         self.retry_at = 0.0       # после неудачи не дёргаем нейросеть каждые 20 секунд
         self.failures = 0
@@ -108,9 +110,10 @@ class Briefing:
         """Запустить сводку. День отмечается выполненным только после доставки (finish), а не при запуске:
         перебили, сеть упала или ответ не получился — сводка попробует снова."""
         speak = kind == "morning" and self.speak()
-        if self.running:
-            return False
-        self.running = True
+        with self._guard:                                 # проверка и установка флага — одним действием: сводку запускают и цикл, и кнопка в окне
+            if self.running:
+                return False
+            self.running = True
 
         def done(raw):
             try:

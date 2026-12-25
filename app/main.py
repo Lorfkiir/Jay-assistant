@@ -148,7 +148,7 @@ class App:
         own = micuse.own_markers(paths.HOME)
         self.mic = Microphone(lambda: self.config.get("voice.input_device", ""), self.controller.on_frame,
                               self.on_mic, lambda: self.player.active == 0,
-                              busy_by_other=lambda: micuse.other_app_using_mic(own) if self.config.get("voice.yield_mic", True) else "")
+                              busy_by_other=lambda: micuse.other_app_using_mic(own) if self.config.get("voice.yield_mic", False) else "")
         listen = self.controller.manual_listen
 
         def manual_listen():                            # кнопка, трей или горячая клавиша: человек зовёт Джея сам
@@ -432,6 +432,8 @@ class App:
             if name in data:
                 data[name] = self.clean_key(data[name])
         provider = data.get("provider") or self.config.get("provider")
+        context_fields = ("provider", "model", "city", "user_name", "proxy")
+        before = tuple(self.config.get(f, "") for f in context_fields)
         for field in ("provider", "model", "proxy", "stt_provider", "city", "user_name"):
             if field in data:
                 self.config.set(field, "" if data[field] is None else str(data[field]).strip())
@@ -517,8 +519,9 @@ class App:
         if "input_device" in data and data["input_device"] != self.config.get("voice.input_device", ""):
             self.config.set("voice.input_device", data["input_device"])
             self.mic.restart()
-        self.brain.reset()
-        threading.Thread(target=self.brain.warm, daemon=True).start()
+        if before != tuple(self.config.get(f, "") for f in context_fields) or data.get("key"):
+            self.brain.reset()                                      # контекст разговора сбрасываем только если поменялось то, от чего он зависит
+            threading.Thread(target=self.brain.warm, daemon=True).start()
 
     def show(self):
         if self.window:
@@ -548,10 +551,18 @@ class App:
             self.emit("update", state)
         return state
 
+    @staticmethod
+    def _after(seconds, fn):
+        """Отложенный вызов в демоническом потоке: не держит процесс при закрытии (раньше обычный Timer мешал выйти до 25 секунд)."""
+        timer = threading.Timer(seconds, fn)
+        timer.daemon = True
+        timer.start()
+        return timer
+
     def update_install(self):
         if not self.updater.install(os.getpid()):
             return False
-        threading.Timer(0.6, self.quit).start()                        # скрипт замены ждёт, пока Джей закроется
+        self._after(0.6, self.quit)                        # скрипт замены ждёт, пока Джей закроется
         killer = threading.Timer(8.0, lambda: os._exit(0))             # если что-то держит процесс, закрываем жёстко
         killer.daemon = True
         killer.start()
@@ -572,11 +583,13 @@ class App:
                         wait = 30 * misses                              # интернета может ещё не быть: пробуем чаще
                     elif state["status"] == "ready" and self.auto_update_ok(state["version"]):
                         if self.controller.fsm.state in ("IDLE",) or time.monotonic() - self.started < 120:
-                            self.emit("chat", {"role": "jay", "text": f"Нашёл версию {state['version']}. Обновляюсь и перезапущусь."})
-                            time.sleep(1.5)
-                            self.update_install()
-                            return
-                        wait = 600                                       # Джей занят разговором: попробуем через 10 минут
+                            if self.update_install():
+                                self.emit("chat", {"role": "jay", "text": f"Нашёл версию {state['version']}. Обновляюсь и перезапущусь."})
+                                return
+                            log.warning("помощник замены обновления не запустился")
+                            wait = 3600                                  # не вышло: тихо повторим позже, цикл не умирает
+                        else:
+                            wait = 600                                       # Джей занят разговором: попробуем через 10 минут
                 except Exception:
                     log.exception("проверка обновления")
             if stop.wait(wait):
@@ -626,10 +639,10 @@ class App:
             if self.spotter.available():
                 threading.Thread(target=self.spotter.load, daemon=True, name="spotter-load").start()
             else:
-                threading.Timer(20, self.fetch_wake_model).start()        # не мешаем запуску
+                self._after(20, self.fetch_wake_model)        # не мешаем запуску
         self.hotkeys.start()
-        threading.Timer(8, self.announce_update).start()
-        threading.Timer(25, lambda: threading.Thread(target=self.device.refresh, daemon=True, name="device-profile").start()).start()
+        self._after(8, self.announce_update)
+        self._after(25, self.device.refresh)
 
     def run(self, hidden=False):
         import webview

@@ -4,6 +4,7 @@ import time
 import uuid
 
 from . import paths
+from .text import fold
 from .util import read_json, write_json
 
 
@@ -125,7 +126,7 @@ class Memory:
             return dict(self.data["prefs"])
 
     def set_pref(self, key: str, value: str) -> bool:
-        key, value = " ".join(str(key).lower().split())[:60], " ".join(str(value).split())[:200]
+        key, value = fold(key)[:60], " ".join(str(value).split())[:200]
         if not key or not value:
             return False
         with self._lock:
@@ -136,7 +137,7 @@ class Memory:
         return True
 
     def remove_pref(self, key: str) -> bool:
-        key = " ".join(str(key).lower().split())
+        key = fold(key)
         with self._lock:
             found = self.data["prefs"].pop(key, None) is not None
             self._save()

@@ -20,7 +20,9 @@ import threading
 import time
 import uuid
 
-from core.util import IS_WINDOWS, NO_WINDOW
+from core.util import IS_WINDOWS, NO_WINDOW, human_size
+
+from . import win
 
 log = logging.getLogger("cleanup")
 
@@ -30,15 +32,7 @@ CAT_BUDGET = 8.0          # секунд на одну категорию; не 
 DAY = 86400
 
 
-def human(n):
-    if n is None:
-        return "—"
-    n = float(n)
-    for unit in ("Б", "КБ", "МБ", "ГБ", "ТБ"):
-        if n < 1024 or unit == "ТБ":
-            text = f"{n:.0f}" if unit == "Б" or n >= 100 else f"{n:.1f}".replace(".", ",")
-            return f"{text} {unit}"
-        n /= 1024
+human = human_size
 
 
 def prune_nested(paths):
@@ -235,24 +229,12 @@ def remove_files(root, min_age=0, name_patterns=None, cancelled=lambda: False):
 
 # ---------- Windows-специфика ----------
 def recycle_size():
-    if not IS_WINDOWS:
-        return 0
-    import ctypes
-
-    class Info(ctypes.Structure):
-        _fields_ = [("cb", ctypes.c_ulong), ("size", ctypes.c_longlong), ("items", ctypes.c_longlong)]
-
-    info = Info()
-    info.cb = ctypes.sizeof(info)
-    if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)) == 0:
-        return int(info.size)
-    return 0
+    info = win.recycle_info()
+    return info[1] if info else 0
 
 
 def empty_recycle():
-    import ctypes
-
-    return ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x7) in (0, -2147418113)    # NOCONFIRMATION|NOPROGRESSUI|NOSOUND
+    return win.empty_recycle_bin()
 
 
 ADMIN_STEPS = {

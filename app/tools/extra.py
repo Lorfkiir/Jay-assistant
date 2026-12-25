@@ -71,7 +71,8 @@ def register(reg, backend, memory, apps, config, sleep=time.sleep, home=None, ho
 
     def play_music(app=""):
         """Включить музыку: если плеер не запущен, открыть его и нажать play."""
-        wanted = app.strip() or memory.prefs().get("музыкальный плеер", "")
+        prefs = memory.prefs()
+        wanted = app.strip() or prefs.get("музыкальный плеер", "") or prefs.get("музыка", "")
         if "яндекс" in wanted.lower() and "музык" in wanted.lower() and hooks.get("yandex"):
             return hooks["yandex"]("wave")                  # любимый плеер — Яндекс Музыка: сайт и «Моя волна»
         state = playing()

@@ -19,7 +19,7 @@ import re
 import urllib.parse
 from dataclasses import dataclass, field
 
-MAX_SERVERS = 24                      # больше одновременно не держим: каждый сервер - свой локальный порт и своя проверка
+MAX_SERVERS = 12                      # больше одновременно не держим: каждый сервер - свой локальный порт и своя проверка
 MAX_TEXT = 4_000_000                  # подписка в несколько мегабайт - уже не подписка
 BAD_HOSTS = {"", "0.0.0.0", "127.0.0.1", "localhost", "::1", "::"}
 HOST_OK = re.compile(r"^[A-Za-z0-9._:\-\[\]]+$")

@@ -684,6 +684,7 @@ function showPanel(id) {
   if (id !== "home") $("notice").hidden = true;
   for (const p of ["home", "chatPanel", "summary", "scenariosPanel", "pcPanel", "settings"]) $(p).hidden = p !== id;
   if (id !== "pcPanel") stopPcLive();
+  if (id !== "settings") { dirty = false; clearTimeout(hideBar); const bar = $("savebar"); if (bar) bar.classList.remove("show"); }   // ушли без сохранения: полоса не должна висеть
   if (id === "settings") requestAnimationFrame(moveInk);
 }
 
@@ -870,9 +871,11 @@ $("diagBtn").onclick = async () => {
 };
 $("updBtn").onclick = async () => {
   $("updBtn").disabled = true; $("updText").textContent = "Обновляю, Джей перезапустится…";
-  try { const r = await api().update_install(); if (!r.ok) { $("updBtn").disabled = false; $("updText").textContent = "Не получилось. Попробуй позже"; } }
-  catch (e) { $("updBtn").disabled = false; }
-  setTimeout(() => { $("updBtn").disabled = false; $("updText").textContent = "Не перезапустился. Скачай Jay-Setup.exe с GitHub"; }, 40000);
+  try {
+    const r = await api().update_install();
+    if (!r.ok) { $("updBtn").disabled = false; $("updText").textContent = "Не получилось. Попробуй позже"; return; }
+  } catch (e) { $("updBtn").disabled = false; $("updText").textContent = "Не получилось. Попробуй позже"; return; }
+  setTimeout(() => { $("updBtn").disabled = false; $("updText").textContent = "Не перезапустился. Скачай Jay-Setup.exe с GitHub"; }, 40000);   // только если установка запущена, а Джей так и не перезапустился
 };
 $("repBtn").onclick = async () => {
   try {
@@ -918,7 +921,7 @@ $("br_now").onclick = async () => {
 };
 $("micTest").onclick = () => api().mic_test();
 // «Сохранить» видно только после изменений; после успешного сохранения панель сама исчезает
-let dirty = false, hideBar = 0;
+var dirty = false, hideBar = 0;            // var: showPanel вызывается раньше этой строки, let дал бы ошибку
 const showBar = () => { clearTimeout(hideBar); $("savebar").classList.add("show"); };
 for (const ev of ["input", "change"]) $("settings").addEventListener(ev, e => {
   if (e.target.closest("#savebar,#vpnBox,.nav-row,#br_now,#turbo")) return;

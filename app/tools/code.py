@@ -9,6 +9,10 @@ import sys
 import time
 from pathlib import Path
 
+from core.confirm import Pending
+from core.safety import is_risky
+from core.util import NO_WINDOW, user_home
+
 IDE_PROCESSES = {"pycharm64.exe": "PyCharm", "pycharm.exe": "PyCharm", "idea64.exe": "IntelliJ IDEA", "webstorm64.exe": "WebStorm",
                  "code.exe": "VS Code", "devenv.exe": "Visual Studio", "rider64.exe": "Rider", "clion64.exe": "CLion",
                  "goland64.exe": "GoLand", "phpstorm64.exe": "PhpStorm", "sublime_text.exe": "Sublime Text", "notepad++.exe": "Notepad++"}
@@ -25,10 +29,6 @@ RUN_LIMIT = 6000
 
 class CodeError(Exception):
     pass
-
-
-def user_home():
-    return Path(os.environ.get("USERPROFILE", str(Path.home())))
 
 
 def appdata():
@@ -56,12 +56,12 @@ def parse_title(title, process=""):
 
 
 class Code:
-    def __init__(self, backend, config, chat, home=None, store=None):
+    def __init__(self, backend, config, chat, home=None, store=None, turns=None):
         self.backend, self.config, self.chat = backend, config, chat
         self.home = Path(home) if home else user_home()
         self.store = Path(store) if store else appdata() / "backups"
         self.sel = None                   # последнее выделенное: {"text", "hwnd", "title", "at"}
-        self.stage = None                 # подготовленная правка: {"path", "new", "old", "at"}
+        self.stage = Pending(turns, STAGE_TTL)       # подготовленная правка: {"path", "new", "old", "enc", "isnew"}; применить можно только в следующей реплике
         self.undo = []                    # [(путь, путь копии или None)]
 
     # ---------- где мы ----------
@@ -181,7 +181,8 @@ class Code:
                 if text != marker:
                     break
         finally:
-            self.backend.set_clipboard(saved or "")
+            if saved is not None:                                   # None — в буфере была картинка или файлы: не затираем
+                self.backend.set_clipboard(saved)
         if not text or text == marker:
             return "Ничего не выделено. Выдели текст или код мышкой и повтори."
         self.sel = {"text": text, "hwnd": win[0], "title": win[1], "at": time.monotonic()}
@@ -205,7 +206,8 @@ class Code:
             self.backend.hotkey("ctrl+v")
             time.sleep(0.3)
         finally:
-            self.backend.set_clipboard(saved or "")
+            if saved is not None:                                   # None — в буфере была картинка или файлы: не затираем
+                self.backend.set_clipboard(saved)
         self.sel = None
         return "Заменил выделенное. Если не то, Ctrl+Z вернёт прежний текст."
 
@@ -291,20 +293,20 @@ class Code:
         added = sum(1 for d in diff if d.startswith("+") and not d.startswith("+++"))
         removed = sum(1 for d in diff if d.startswith("-") and not d.startswith("---"))
         shown = "\n".join(diff[:160]) + ("\n…" if len(diff) > 160 else "")
-        self.stage = {"path": p, "new": new, "old": old, "enc": enc, "at": time.monotonic(), "isnew": not p.exists()}
+        self.stage.arm({"path": p, "new": new, "old": old, "enc": enc, "isnew": not p.exists()})
         self.chat(f"**Правка {p.name}**: +{added} −{removed}\n```diff\n{shown}\n```\n_Скажи «применить» или «отмени»._")
         return f"Подготовил правку {p.name} (+{added} −{removed}), показал в чате. Ничего не записано. Спроси, применять ли."
 
     def code_apply(self):
-        st = self.stage
-        if not st or time.monotonic() - st["at"] > STAGE_TTL:
-            self.stage = None
+        st, why = self.stage.take()
+        if why == "same_turn":
+            return "Правку нельзя применять в той же реплике, где я её подготовил: человек должен сам сказать «применить». Спроси его."
+        if st is None:
             return "Нет подготовленной правки."
         p = st["path"]
         backup = None
         if p.exists():
             if self.read_text(p)[0] != st["old"]:
-                self.stage = None
                 return "Файл изменился после подготовки правки. Не записал, повтори просьбу."
             stamp = time.strftime("%Y%m%d-%H%M%S")
             backup = self.store / stamp / p.name
@@ -314,12 +316,11 @@ class Code:
         tmp.write_bytes(st["new"].encode("cp1251" if st["enc"] == "cp1251" else "utf-8"))
         os.replace(tmp, p)
         self.undo.append((p, backup))
-        self.stage = None
         return f"Записал {p.name}. Копия прежней версии сохранена, можно сказать «верни как было»."
 
     def code_cancel(self):
-        had = self.stage is not None
-        self.stage = None
+        had = bool(self.stage)
+        self.stage.clear()
         return "Правку отменил, файл не тронут." if had else "Нечего отменять."
 
     def code_undo(self):
@@ -354,6 +355,8 @@ class Code:
         exe = self.ide_exe()
         if not exe:
             if hasattr(os, "startfile"):
+                if is_risky(p):                                       # программой по умолчанию .py/.bat/.exe не запускаем: файл бы выполнился
+                    raise CodeError("PyCharm не найден, а этот тип файла без редактора я не открываю")
                 os.startfile(str(p))                                  # без PyCharm откроется программой по умолчанию
                 return f"Открыл {p.name}."
             return "Ошибка: PyCharm не найден."
@@ -368,7 +371,7 @@ class Code:
         return sys.executable if not getattr(sys, "frozen", False) else "python"
 
     def _exec(self, cmd, cwd, limit):
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        flags = NO_WINDOW
         try:
             r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limit, creationflags=flags)
         except subprocess.TimeoutExpired:
@@ -391,13 +394,16 @@ class Code:
         pd = self.project_dir()
         if not pd:
             return "Ошибка: проект не найден."
-        cmd = [self._python(pd), "-m", "pytest", "-q", "-x", "--no-header", "-p", "no:cacheprovider"] + ([str(target)] if target else [])
+        target = str(target or "").strip()
+        if target.startswith("-"):
+            raise CodeError("цель тестов должна быть файлом или папкой, а не параметром")   # иначе «-p модуль» подгрузил бы чужой код
+        cmd = [self._python(pd), "-m", "pytest", "-q", "-x", "--no-header", "-p", "no:cacheprovider"] + ([target] if target else [])
         return self._exec(cmd, pd, 120)
 
 
-def register(reg, backend, config, chat, home=None, store=None):
+def register(reg, backend, config, chat, home=None, store=None, turns=None):
     s, i = "string", "integer"
-    c = Code(backend, config, chat, home, store)
+    c = Code(backend, config, chat, home, store, turns)
 
     def safe(fn):
         def run(*a, **k):

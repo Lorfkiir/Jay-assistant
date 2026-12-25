@@ -5,6 +5,7 @@
 у каждой есть варианты названия (как пишется, как читается по-русски, сокращение, цифры словами), плюс то, чему Джей
 научился сам: если нейросеть однажды поняла «мою любимую гташку» как GTA V, в следующий раз это откроется мгновенно.
 """
+import datetime
 import difflib
 import logging
 import re
@@ -208,7 +209,6 @@ class FastPath:
             (re.compile(rf"^{set_v}{vol}(?: на| в| до)? {word}$"), lvl),
             (re.compile(rf"^(?:сделай |поставь )?(?:на )?{word} {vol}$"), lvl),
             (re.compile(rf"^(?:сделай |поставь )?{vol} на максимум$"), lambda m: Hit("set_volume", {"level": 100}, True, "volume")),
-            (re.compile(rf"^(?:на )?{number}{pct}(?: {vol})?$"), lambda m: None),               # голое число: ничего не делаем
             (re.compile(rf"^(?:чуть|немного|слегка|капельку) (?:{up})$"), lambda m: Hit("set_volume", {"change": 5}, True, "volume")),
             (re.compile(rf"^(?:чуть|немного|слегка|капельку) (?:{down})$"), lambda m: Hit("set_volume", {"change": -5}, True, "volume")),
             (re.compile(rf"^(?:намного|сильно|значительно) (?:{up})$"), lambda m: Hit("set_volume", {"change": 25}, True, "volume")),
@@ -216,7 +216,7 @@ class FastPath:
             (re.compile(rf"^(?:{up})(?: на {number}{pct})?$"), step(1)),
             (re.compile(rf"^(?:{down})(?: на {number}{pct})?$"), step(-1)),
             (re.compile(r"^(?:какая|сколько|скажи) (?:сейчас )?(?:громкость|звук)(?: сейчас)?$"), lambda m: Hit("set_volume", {}, True, "volume")),
-            (re.compile(r"^(?:выключи|отключи|убери|вырубай|вырубай|заглуши|отрубай) (?:звук|громкость|весь звук)$|^(?:без звука|мьют|замьють|тишина)$"),
+            (re.compile(r"^(?:выключи|отключи|убери|вырубай|заглуши|отрубай) (?:звук|громкость|весь звук)$|^(?:без звука|мьют|замьють|тишина)$"),
              lambda m: Hit("mute", {"enable": True}, False, "mute")),
             (re.compile(r"^(?:включи|верни|включай|включи обратно|верни обратно) (?:звук|громкость)(?: обратно)?$|^(?:размьють|анмьют)$"),
              lambda m: Hit("mute", {"enable": False}, False, "mute")),
@@ -282,7 +282,7 @@ class FastPath:
             (re.compile(r"^(?:останови|выключи|отмени) (?:фокус|помодоро)$"),
              lambda m: Hit("focus_session", {"action": "stop"}, True, "focus")),
             (re.compile(r"^сколько (?:дней )?до нового года$"),
-             lambda m: Hit("days_until", {"date": f"{__import__('datetime').date.today().year + 1}-01-01"}, True, "clock")),
+             lambda m: Hit("days_until", {"date": f"{datetime.date.today().year + 1}-01-01"}, True, "clock")),
             (re.compile(r"^какие (?:есть )?обновления(?: программ)?$|^что можно обновить$"),
              lambda m: Hit("app_updates", {"action": "list"}, True, "updates")),
             (re.compile(r"^(?:выключи|выруби|вырубай|отключи|заверши работу)(?: мне)? (?:компьютер|комп|пк|ноутбук|ноут|систему|работу)$"),
@@ -328,7 +328,7 @@ class FastPath:
             (re.compile(r"^(?:перейди |переключись )?(?:на )?(?:следующий) рабочий стол$"), lambda m: Hit("virtual_desktop", {"action": "next"}, True, "device")),
             (re.compile(r"^(?:перейди |переключись )?(?:на )?(?:предыдущий|прошлый) рабочий стол$"), lambda m: Hit("virtual_desktop", {"action": "previous"}, True, "device")),
             (re.compile(r"^(?:открой |покажи )?историю буфера(?: обмена)?$"), lambda m: Hit("shortcut", {"name": "clipboard_history"}, True, "device")),
-            (re.compile(r"^(?:отмени|верни назад)$"), lambda m: Hit("shortcut", {"name": "undo"}, True, "device")),
+            (re.compile(r"^(?:отмени (?:последнее|последнее действие|это действие)|верни назад)$"), lambda m: Hit("shortcut", {"name": "undo"}, True, "device")),
             (re.compile(r"^(?:верни|открой) закрытую вкладку$"), lambda m: Hit("shortcut", {"name": "reopen_tab"}, True, "device")),
             (re.compile(r"^(?:сделай |сними )?(?:скриншот|снимок экрана|скрин)(?: экрана)?$"), lambda m: Hit("screen", {"action": "screenshot"}, True, "device")),
             (re.compile(r"^(?:включи |сделай |поставь )?(?:тёмную|темную|темный|тёмный) (?:тему|режим)$"), lambda m: Hit("screen", {"action": "dark"}, True, "device")),

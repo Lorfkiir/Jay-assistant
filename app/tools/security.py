@@ -18,7 +18,6 @@ log = logging.getLogger("security")
 SYSTEM_NAMES = {"svchost.exe", "lsass.exe", "csrss.exe", "winlogon.exe", "services.exe", "smss.exe", "wininit.exe", "explorer.exe",
                 "taskhostw.exe", "runtimebroker.exe", "dllhost.exe", "conhost.exe", "spoolsv.exe", "searchindexer.exe",
                 "fontdrvhost.exe", "sihost.exe", "ctfmon.exe"}
-SYSTEM_DIRS = ("c:\\windows\\system32\\", "c:\\windows\\syswow64\\", "c:\\windows\\")
 MINER_WORDS = ("xmrig", "minerd", "cpuminer", "nbminer", "t-rex", "trex.exe", "phoenixminer", "lolminer", "gminer", "ethminer", "nicehash",
                "cgminer", "bfgminer", "claymore", "ccminer", "teamredminer", "srbminer", "xmr-stak", "kawpowminer", "bzminer")
 MINER_ARGS = re.compile(r"stratum\+(tcp|ssl)|--donate-level|--algo[= ]|randomx|cryptonight|-o\s+\S*pool|nanopool|2miners|f2pool|minexmr|"
@@ -29,8 +28,6 @@ RAT_WORDS = ("njrat", "darkcomet", "remcos", "asyncrat", "quasar", "nanocore", "
 SHELLS = ("powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe")
 EVIL_ARGS = re.compile(r"-enc(odedcommand)?\s|frombase64string|downloadstring|downloadfile|invoke-expression|\biex\b|-w(indowstyle)?\s+hidden|"
                        r"-nop\b.*-w\b|certutil.*-urlcache|bitsadmin.*transfer|http[s]?://\S+\.(exe|ps1|bat|vbs|scr)", re.I)
-RISKY_DIRS = ("\\appdata\\local\\temp\\", "\\windows\\temp\\", "\\downloads\\", "\\users\\public\\", "$recycle.bin", "\\programdata\\",
-              "\\appdata\\roaming\\", "\\appdata\\local\\")
 USER_WRITABLE = ("\\appdata\\local\\temp\\", "\\windows\\temp\\", "\\downloads\\", "\\users\\public\\", "$recycle.bin")
 AV_DOMAINS = ("microsoft.com", "windowsupdate", "kaspersky", "drweb", "eset.", "avast", "avg.com", "malwarebytes", "defender", "norton",
               "mcafee", "bitdefender", "virustotal", "sophos")
