@@ -592,7 +592,7 @@ handlers.voice_dl = async d => {
 handlers.wake_dl = d => {
   const note = $("wakeState");
   if (d.error) note.textContent = "Не скачалось: " + d.error;
-  else if (d.done) { note.textContent = "Готово: речь без обращения не уходит с компьютера"; loadHealth(); }
+  else if (d.done) { note.textContent = "Готово"; loadHealth(); }
   else note.textContent = "Скачиваю модель… " + d.percent + "%";
 };
 // ---- голос Gemini: выбор голоса виден только когда он выбран
@@ -601,7 +601,7 @@ function showGeminiVoice(ready) {
   $("gvRow").hidden = !on;
   $("tts_rate").closest("label").hidden = on;                 // скорость регулируется только у Руслана
   if (ready !== undefined) $("gvRow").dataset.ready = ready ? "1" : "";
-  $("gvNote").textContent = $("gvRow").dataset.ready ? "при сбое — Руслан" : "нужен ключ Gemini";
+  $("gvNote").textContent = $("gvRow").dataset.ready ? "" : "нужен ключ Gemini";
   const own = $("provider").value === "gemini";                   // у нейросети Gemini ключ тот же: второй раз не просим
   $("gkRow").hidden = !on || own;
   $("gemini_key").placeholder = $("gvRow").dataset.ready ? "ключ сохранён" : "вставь ключ";
@@ -644,6 +644,61 @@ $("vpnSave").onclick = async () => {
   $("vpnSave").disabled = false;
 };
 
+// ---- сервер по SSH
+async function loadServer() {
+  const s = await api().server_state();
+  $("srv_host").value = s.host; $("srv_user").value = s.user; $("srv_port").value = s.port;
+  showKey(s.public_key);
+}
+function showKey(pub) {
+  $("srvKeyRow").hidden = !pub; $("srvPub").textContent = pub || "";
+  $("srvKey").textContent = pub ? "Создан" : "Создать"; $("srvKey").disabled = !!pub;
+}
+$("srvSave").onclick = async () => {
+  const r = await api().server_save($("srv_host").value, $("srv_user").value, $("srv_port").value);
+  $("srvMsg").textContent = r.ok ? "Сохранено" : r.error;
+};
+$("srvKey").onclick = async () => {
+  $("srvMsg").textContent = "";
+  const r = await api().server_make_key();
+  if (r.ok) showKey(r.public_key); else $("srvMsg").textContent = r.error;
+};
+$("srvCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("srvPub").textContent); $("srvMsg").textContent = "Скопировано"; } catch (e) { $("srvMsg").textContent = "Выдели строку и скопируй вручную"; }
+};
+$("srvTest").onclick = async () => {
+  $("srvTest").disabled = true; $("srvMsg").textContent = "Подключаюсь…";
+  const saved = await api().server_save($("srv_host").value, $("srv_user").value, $("srv_port").value);
+  if (!saved.ok) { $("srvMsg").textContent = saved.error; $("srvTest").disabled = false; return; }
+  const r = await api().server_test();
+  $("srvMsg").textContent = r.text; $("srvTest").disabled = false;
+};
+
+// ---- умный дом
+const KIND_NAMES = {vacuum: "Робот-пылесос", switch: "Розетка или лампа"};
+async function loadHome() { renderHome(await api().home_list()); }
+function renderHome(items) {
+  const box = $("homeList");
+  box.replaceChildren();
+  if (!items.length) { const r = document.createElement("div"); r.className = "r"; r.innerHTML = "<span>Пока пусто</span>"; box.append(r); return; }
+  for (const d of items) {
+    const row = document.createElement("div"); row.className = "r";
+    const label = document.createElement("span"); label.textContent = d.name;
+    const sm = document.createElement("small"); sm.textContent = (KIND_NAMES[d.kind] || d.kind) + " · " + d.ip; label.append(sm);
+    const acts = document.createElement("span"); acts.className = "actions";
+    const test = document.createElement("button"); test.type = "button"; test.className = "link"; test.textContent = "Проверить";
+    test.onclick = async () => { sm.textContent = "Спрашиваю…"; sm.textContent = await api().home_test(d.name); };
+    const del = document.createElement("button"); del.type = "button"; del.className = "link"; del.textContent = "Удалить";
+    del.onclick = async () => renderHome(await api().home_remove(d.name));
+    acts.append(test, del); row.append(label, acts); box.append(row);
+  }
+}
+$("hmAdd").onclick = async () => {
+  const r = await api().home_add($("hm_name").value, $("hm_ip").value, $("hm_token").value, $("hm_kind").value);
+  $("hmMsg").textContent = r.ok ? "Добавлено" : r.error;
+  if (r.ok) { $("hm_name").value = $("hm_ip").value = $("hm_token").value = ""; loadHome(); }
+};
+
 window.jayEvents = batch => (Array.isArray(batch) ? batch : []).forEach(item => {
   // одно кривое событие не должно ронять остальные из пачки и оставлять интерфейс «зависшим»
   try { const [kind, data] = item; if (handlers[kind]) handlers[kind](data); }
@@ -656,36 +711,53 @@ function unread(flag) {            // точка на кнопке чата, п�
 
 function api() { return window.pywebview.api; }
 
-// ---- вкладки настроек: одна страница на раздел, светящаяся линия под активной вкладкой
-function moveInk() {
-  const on = document.querySelector(".tabs button.on"), ink = document.querySelector(".tabs .ink");
-  if (!on || !ink || !on.offsetWidth) return;                // панель скрыта: размеров ещё нет
-  ink.style.setProperty("--x", on.offsetLeft + "px"); ink.style.setProperty("--w", on.offsetWidth + "px");
-  ink.style.setProperty("--y", on.offsetTop + "px"); ink.style.setProperty("--h", on.offsetHeight + "px");
-}
-function openTab(name) {
-  document.querySelectorAll(".tabs button").forEach(b => { const on = b.dataset.tab === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+// ---- настройки: плитки с иконками; раздел раскрывается на всю страницу, иконка плавно переезжает в заголовок
+const IMMEDIATE_TABS = ["vpn", "server", "home"];          // у этих разделов свои кнопки, они действуют сразу
+let currentTab = "";
+function swap(fn) { if (document.startViewTransition && !matchMedia("(prefers-reduced-motion:reduce)").matches) document.startViewTransition(fn); else fn(); }
+function applyTab(name) {
+  currentTab = name;
+  const tile = document.querySelector(`.sect[data-tab="${name}"]`);
+  $("launcher").hidden = !!name; $("health").hidden = !!name; $("pageHead").hidden = !name;
   document.querySelectorAll(".pages .tab").forEach(t => { t.hidden = t.dataset.tab !== name; });
-  document.querySelector(".savebar").hidden = name === "net";        // у вкладки «Сеть» свои кнопки, они действуют сразу
-  moveInk();
+  document.querySelector("#settings > h1").hidden = !!name; document.querySelector("#settings > .nav").hidden = !!name;
+  if (name && tile) {
+    $("phIco").innerHTML = tile.querySelector(".tico").innerHTML;
+    $("phTitle").textContent = tile.querySelector(".sname").textContent;
+  }
+  document.querySelector(".savebar").hidden = !name || IMMEDIATE_TABS.includes(name);
   $("settings").scrollTo({top: 0});
 }
-document.querySelectorAll(".tabs button").forEach(b => {
-  b.onclick = () => openTab(b.dataset.tab);
-  b.onkeydown = e => {                                       // стрелки переключают вкладки с клавиатуры
-    const all = [...document.querySelectorAll(".tabs button")], i = all.indexOf(b);
-    const to = e.key === "ArrowRight" || e.key === "ArrowDown" ? all[(i + 1) % all.length] : e.key === "ArrowLeft" || e.key === "ArrowUp" ? all[(i + all.length - 1) % all.length] : null;
-    if (to) { e.preventDefault(); openTab(to.dataset.tab); to.focus(); }
-  };
-});
-window.addEventListener("resize", moveInk);
+function openTab(name) {
+  const tile = document.querySelector(`.sect[data-tab="${name}"]`);
+  if (tile) tile.querySelector(".tico").style.viewTransitionName = "ico";
+  swap(() => {
+    if (tile) tile.querySelector(".tico").style.viewTransitionName = "";
+    $("phIco").style.viewTransitionName = "ico";
+    applyTab(name);
+    if (name === "server") loadServer();
+    if (name === "home") loadHome();
+  });
+}
+function closeTab() {
+  const name = currentTab, tile = document.querySelector(`.sect[data-tab="${name}"]`);
+  $("phIco").style.viewTransitionName = "ico";
+  swap(() => {
+    $("phIco").style.viewTransitionName = "";
+    if (tile) tile.querySelector(".tico").style.viewTransitionName = "ico";
+    applyTab("");
+    if (tile) requestAnimationFrame(() => { tile.querySelector(".tico").style.viewTransitionName = ""; });
+  });
+}
+document.querySelectorAll(".sect").forEach(b => { b.onclick = () => openTab(b.dataset.tab); });
+$("phBack").onclick = closeTab;
+applyTab("");
 
 function showPanel(id) {
   if (id !== "home") $("notice").hidden = true;
   for (const p of ["home", "chatPanel", "summary", "scenariosPanel", "pcPanel", "settings"]) $(p).hidden = p !== id;
   if (id !== "pcPanel") stopPcLive();
   if (id !== "settings") { dirty = false; clearTimeout(hideBar); const bar = $("savebar"); if (bar) bar.classList.remove("show"); }   // ушли без сохранения: полоса не должна висеть
-  if (id === "settings") requestAnimationFrame(moveInk);
 }
 
 function serviceNow() { return settings.services.find(s => s.id === $("provider").value); }
@@ -777,7 +849,7 @@ function fill(data) {
   step(() => { $("voiceRow").hidden = !!data.voice_ready; $("dlBtn").hidden = !!data.voice_ready; $("voiceState").textContent = data.voice_ready ? "Руслан" : "Руслан — не скачан (≈60 МБ)";
     if (!$("dlBtn").disabled) $("dlNote").textContent = data.voice_ready ? "" : "Без голоса Джей отвечает только текстом. Нажми «Скачать» (нужен интернет)."; });
   tick("autostart", data.autostart);
-  tick("voice_interrupt", data.voice_interrupt); tick("yield_mic", data.yield_mic); set("hotkey", data.hotkey); tick("local_wake", data.local_wake);
+  tick("voice_interrupt", data.voice_interrupt); set("hotkey", data.hotkey); tick("local_wake", data.local_wake);
   step(() => { const b = data.briefing || {}; tick("br_enabled", b.enabled); tick("st_track", (data.stats || {}).track !== false); $("br_status").textContent = b.status || ""; });
   step(() => { $("sensValue").textContent = data.sensitivity; });
   step(() => { $("ver").textContent = data.version ? "JΛY · версия " + data.version : ""; });
@@ -794,7 +866,7 @@ function collect() {
   if (settings && data.provider !== settings.provider) data.model = "";            // другой сервис — своя модель по умолчанию
   data.sensitivity = Number($("sensitivity").value);
   data.autostart = $("autostart").checked;
-  data.voice_interrupt = $("voice_interrupt").checked; data.yield_mic = $("yield_mic").checked; data.local_wake = $("local_wake").checked; data.hotkey = $("hotkey").value.trim();
+  data.voice_interrupt = $("voice_interrupt").checked; data.local_wake = $("local_wake").checked; data.hotkey = $("hotkey").value.trim();
   data.briefing = {enabled: $("br_enabled").checked};
   return data;
 }
@@ -897,11 +969,14 @@ $("btnTurbo").onclick = () => setTurbo($("btnTurbo").getAttribute("aria-pressed"
 $("turbo").onchange = () => setTurbo($("turbo").checked);
 $("orbWrap").onclick = () => api().orb_click();
 $("dictPill").onclick = () => api().stop_dictation();
-document.querySelectorAll(".back").forEach(b => b.onclick = () => showPanel(b.closest("#summary, #scenariosPanel, #pcPanel") ? "settings" : "home"));
+document.querySelectorAll(".back").forEach(b => b.onclick = () => {
+  if (b.closest("#settings") && currentTab) return closeTab();             // из раздела — сначала к плиткам
+  showPanel(b.closest("#summary, #scenariosPanel, #pcPanel") ? "settings" : "home");
+});
 $("btnScenarios").onclick = async () => { showPanel("scenariosPanel"); showSummary(await api().summary()); };
 $("btnSummary").onclick = async () => { showPanel("summary"); showSummary(await api().summary()); };
 $("btnSettings").onclick = async () => {
-  showPanel("settings");
+  showPanel("settings"); applyTab("");
   $("result").textContent = "";
   try { fill(await api().get_settings()); } catch (e) { console.error("settings:", e); $("result").textContent = "Не удалось прочитать настройки. Закрой окно и открой снова."; }
   loadHealth();

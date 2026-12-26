@@ -24,7 +24,7 @@ CARD_HELP = ("Показать в чате красивую карточку, к
 
 def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, backend=win,
           jay_window=lambda action: "Недоступно.", chat=lambda text: None, show_card=lambda card: None, cleaner=None,
-          security=None, dictation=None, scenarios=None, proactive=None, turns=None, device=None, briefing=lambda: None, journal=None, pc=lambda: None, open_panel=lambda name: None, watching=None):
+          security=None, dictation=None, scenarios=None, proactive=None, turns=None, device=None, briefing=lambda: None, journal=None, pc=lambda: None, open_panel=lambda name: None, watching=None, tunnel=None, server=None, home=None):
     reg = Registry()
     from core.activity import Journal
     journal = journal or Journal()
@@ -82,7 +82,23 @@ def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, b
         memory.set_pref("колонки по умолчанию", hits[0][1])
         return f"Звук переключён на {hits[0][1]}."
 
-    def vpn(enable):
+    def vpn(enable=None):
+        if tunnel is not None and tunnel.has_subscription():          # личный VPN Джея из настроек («Сеть»)
+            if enable is None:
+                st = tunnel.status()
+                if not st["enabled"]:
+                    return "VPN Джея выключен."
+                return {"ready": "VPN Джея работает: " + st["message"], "starting": "VPN Джея запускается.",
+                        "error": "VPN Джея не работает: " + st["message"]}.get(st["state"], "VPN Джея: " + st["state"])
+            config.set("vpn.enabled", bool(enable))
+            tunnel.restart()
+            if not enable:
+                return "VPN Джея выключен. Джей ходит в сеть как обычно."
+            tunnel.wait_ready(8)
+            st = tunnel.status()
+            return "VPN Джея включён: " + st["message"] if st["state"] == "ready" else "VPN Джея включается, подожди несколько секунд."
+        if enable is None:
+            return "Подписка VPN не добавлена: вставь ссылку во вкладке «Сеть» в настройках."
         cfg = config.get("vpn", {}) or {}
         if cfg.get("windows_connection"):
             args = ["rasdial", cfg["windows_connection"]] + ([] if enable else ["/disconnect"])
@@ -97,7 +113,7 @@ def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, b
                 return "Программа VPN не запущена."
             backend.kill(process)
             return "Закрыл программу VPN."
-        return "VPN не настроен: заполни раздел vpn в config.yaml."
+        return "VPN не настроен: добавь подписку во вкладке «Сеть» в настройках."
 
     def steam_big_picture(enable=True):
         backend.launch("steam://open/bigpicture" if enable else "steam://close/bigpicture")
@@ -251,7 +267,8 @@ def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, b
     reg.add("mute", "Выключить или включить звук", mute, {"enable": (b, "true - выключить звук", True)})
     reg.add("audio_output", "Список или смена устройства вывода звука", audio_output,
             {"name": (s, "часть названия устройства; пусто - список", False)})
-    reg.add("vpn", "Включить или выключить VPN", vpn, {"enable": (b, "true - включить", True)}, timeout=22)
+    reg.add("vpn", "Личный VPN Джея (подписка из настроек): включить, выключить или узнать состояние («включи VPN», «выключи впн», «работает ли VPN»)", vpn,
+            {"enable": (b, "true - включить, false - выключить; не указывать - только состояние", False)}, timeout=22)
     reg.add("steam_big_picture", "Steam Big Picture", steam_big_picture, {"enable": (b, "true - включить", False)})
     reg.add("run_scenario", "Запустить сценарий по имени (набор шагов: режим кино, работа, приставка). Список - list_scenarios",
             run_scenario, {"name": (s, "сценарий", True)}, timeout=200)
@@ -473,6 +490,8 @@ def build(config, net, memory, catalog, timers, info, end_dialog=lambda: None, b
                 "(«каждый день в 22:00 напомни про таблетки»). Для «через N минут» используй set_timer", timers.add_at,
                 {"when": (s, "время 22:00 или дата и время 2026-12-25 09:30", True), "text": (s, "о чём напомнить", True),
                  "repeat": (s, "daily, weekdays, weekly или пусто", False)})
+    from . import smart
+    smart.register(reg, server, home)
     files.register(reg, backend, chat, turns=turns)
     code.register(reg, backend, config, chat, turns=turns)
     files_obj = reg.tools.get("open_file")

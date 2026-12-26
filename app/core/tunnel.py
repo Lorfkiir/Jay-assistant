@@ -41,7 +41,7 @@ REFRESH_EVERY = 6 * 3600      # подписку обновляем раз в 6 
 NUDGE_GAP = 60.0              # не чаще: сигнал «сеть не работает» от сетевого слоя
 MAX_SERVERS = vpnsub.MAX_SERVERS          # одна константа на подписку и туннель: каждый сервер — свой порт и своя проверка
 PROBE_WORKERS = 4             # проверяем по несколько штук, а не пачкой в десяток: меньше всплесков трафика и пинга
-START_WAIT = 6.0              # сколько ждать, пока xray откроет порты
+START_WAIT = 20.0             # сколько ждать, пока xray откроет порты
 XRAY_BASE = "https://github.com/XTLS/Xray-core/releases/latest/download/"
 USER_AGENTS = ("v2rayN/7.0", "sing-box/1.9", "clash.meta")   # разные панели отдают разные форматы в зависимости от клиента
 
@@ -253,12 +253,18 @@ class Tunnel:
         source = source.strip()
         if not re.match(r"(?i)^https?://\S+$", source):
             return source
-        last = None
+        last, error = None, None
         for agent in USER_AGENTS:
-            text = self.fetch(source, agent)
+            try:
+                text = self.fetch(source, agent)
+            except Exception as e:                                  # панель могла отказать только одному «клиенту»: пробуем следующего
+                error = e
+                continue
             if vpnsub.parse_subscription(text).servers:
                 return text
             last = text
+        if last is None and error is not None:
+            raise error
         return last or ""
 
     def check_source(self, source: str) -> vpnsub.Parsed:
@@ -343,7 +349,11 @@ class Tunnel:
         if not self.request:
             raise RuntimeError("нет xray и нечем его скачать")
         self._set("starting", "Скачиваю xray (один раз)")
-        return self.downloader(self.request, self.folder)
+        try:
+            return self.downloader(self.request, self.folder)
+        except Exception as e:
+            raise RuntimeError(f"не удалось скачать xray с GitHub ({str(e)[:120]}). Включи обычный VPN на время первой загрузки "
+                               f"или положи xray.exe в папку {self.folder}") from e
 
     def _kill_stale(self):
         """Если Джей раньше завершился аварийно, его xray мог остаться. Убиваем только процесс с этим PID и именем xray."""

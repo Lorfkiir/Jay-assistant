@@ -83,7 +83,7 @@
 <section id="scenariosPanel" class="panel" hidden>
   <div class="nav"><button class="back">Назад</button></div>
   <h1 class="large">Сценарии</h1>
-  <p class="foot lead">Сценарий — набор действий под одним именем. Создай его голосом: «Джей, запомни сценарий кино: выключи звук и открой плеер». Запускай: «Джей, включи кино».</p>
+  <p class="foot lead">Создать: «Джей, запомни сценарий кино: выключи звук и открой плеер». Запустить: «Джей, включи кино».</p>
   <h6 class="gh">Мои сценарии</h6>
   <ul id="scenarios" class="group"></ul>
   <details class="adv"><summary>Задать вручную</summary>
@@ -101,19 +101,21 @@
   <div class="group" id="health"></div>
 
   <div class="shell">
-    <nav class="tabs" role="tablist" aria-label="Разделы настроек">
-      <button type="button" role="tab" data-tab="main" class="on">Главное</button>
-      <button type="button" role="tab" data-tab="voice">Голос</button>
-      <button type="button" role="tab" data-tab="net">Сеть</button>
-      <button type="button" role="tab" data-tab="helper">Помощник</button>
-      <i class="ink"></i>
-    </nav>
+    <div class="launcher" id="launcher">
+      <button type="button" class="sect" data-tab="main" style="--i:0"><span class="tico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></span><span class="sname">Главное</span></button>
+      <button type="button" class="sect" data-tab="voice" style="--i:1"><span class="tico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M8.5 21h7"/></svg></span><span class="sname">Голос</span></button>
+      <button type="button" class="sect" data-tab="vpn" style="--i:2"><span class="tico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 2.7v5.6c0 4.6-3.2 8-7.5 9.7-4.3-1.7-7.5-5.1-7.5-9.7V5.7z"/><path d="M8.8 12l2.4 2.4 4.2-4.8"/></svg></span><span class="sname">VPN</span></button>
+      <button type="button" class="sect" data-tab="server" style="--i:3"><span class="tico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="6.5" rx="2"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="2"/><path d="M7 7.25h.01M7 16.75h.01M11 7.25h6M11 16.75h6"/></svg></span><span class="sname">Сервер</span></button>
+      <button type="button" class="sect" data-tab="home" style="--i:4"><span class="tico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11L12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/></svg></span><span class="sname">Умный дом</span></button>
+      <button type="button" class="sect" data-tab="helper" style="--i:5"><span class="tico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/><path d="M19 17v4M17 19h4"/></svg></span><span class="sname">Помощник</span></button>
+    </div>
+    <div class="pagehead" id="pageHead" hidden><button type="button" class="phback" id="phBack" aria-label="Все разделы"><svg viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></svg></button><span class="tico" id="phIco"></span><h2 id="phTitle"></h2></div>
 
     <div class="pages">
       <!-- Главное: нейросеть и личное -->
       <section class="tab" data-tab="main" role="tabpanel">
         <div class="group">
-          <label class="r sw"><span>Турборежим<small>быстрее ответы, без украшений</small></span><input type="checkbox" id="turbo"></label>
+          <label class="r sw"><span>Турборежим</span><input type="checkbox" id="turbo"></label>
         </div>
         <h6 class="gh">Нейросеть</h6>
         <div class="group">
@@ -136,7 +138,7 @@
         <div class="group"><div class="r"><span>Обновления<small id="updNote"></small></span><button type="button" class="link" id="updCheck">Проверить</button></div></div>
         <p class="foot ver" id="ver"></p>
 
-        <details class="group adv diag"><summary class="r"><span>Диагностика<small>для поиска неполадок</small></span><i class="chev"></i></summary>
+        <details class="group adv diag"><summary class="r"><span>Диагностика</span><i class="chev"></i></summary>
           <div class="pad"><h4>Последние фразы</h4><ul id="phrases"></ul>
           <h4>Этапы, мс</h4><table id="timings"></table></div>
         </details>
@@ -148,17 +150,16 @@
         <div class="group">
           <label class="r"><span>Голос</span><select id="tts_engine"><option value="piper">Руслан · без интернета</option><option value="gemini">Gemini · живой, через интернет</option></select></label>
           <label class="r" id="gvRow" hidden><span>Голос Gemini<small id="gvNote"></small></span><select id="gemini_voice"></select></label>
-          <label class="r" id="gkRow" hidden><span>Ключ Gemini<small>нужен только для голоса</small></span><input id="gemini_key" type="password" autocomplete="off" placeholder="вставь ключ"></label>
-          <div class="r" id="voiceRow" hidden><span>Руслан<small id="voiceState">Руслан</small></span><button type="button" id="dlBtn" class="link" hidden>Скачать</button></div>
+          <label class="r" id="gkRow" hidden><span>Ключ Gemini</span><input id="gemini_key" type="password" autocomplete="off" placeholder="вставь ключ"></label>
+          <div class="r" id="voiceRow" hidden><span>Руслан<small id="voiceState"></small></span><button type="button" id="dlBtn" class="link" hidden>Скачать</button></div>
           <label class="r"><span>Скорость речи</span><select id="tts_rate"><option value="-10%">Медленнее</option><option value="+0%">Обычная</option><option value="+8%">Чуть быстрее</option><option value="+18%">Быстро</option></select></label>
         </div>
         <p class="foot" id="dlNote"></p>
 
         <h6 class="gh">Как Джей слушает</h6>
         <div class="group">
-          <label class="r sw"><span>Слушать только после «Джей»<small id="wakeState">речь без обращения не уходит с компьютера</small></span><input type="checkbox" id="local_wake"></label>
+          <label class="r sw"><span>Слушать только после «Джей»<small id="wakeState"></small></span><input type="checkbox" id="local_wake"></label>
           <label class="r sw"><span>Перебивать голосом</span><input type="checkbox" id="voice_interrupt"></label>
-          <label class="r sw"><span>Уступать микрофон другим программам<small>выключено: Джей делит микрофон с игрой и звонком и слушает всегда; включено: на время их работы не занимает микрофон</small></span><input type="checkbox" id="yield_mic"></label>
           <label class="r"><span>Горячая клавиша</span><input id="hotkey" placeholder="ctrl+alt+j" spellcheck="false" autocomplete="off"></label>
           <details class="inner"><summary class="r"><span>Микрофон</span><i class="chev"></i></summary>
             <label class="r"><span>Устройство</span><select id="input_device"></select></label>
@@ -169,21 +170,51 @@
         <p class="foot" id="micNote"></p>
       </section>
 
-      <!-- Сеть: личный VPN Джея -->
-      <section class="tab" data-tab="net" role="tabpanel" hidden>
-        <h6 class="gh">Связь с нейросетью</h6>
+      <!-- VPN и связь -->
+      <section class="tab" data-tab="vpn" role="tabpanel" hidden>
+        <h6 class="gh">Связь</h6>
         <div class="group">
           <div class="r"><span>Проверить связь<small id="diagNote"></small></span><button type="button" class="link" id="diagBtn">Проверить</button></div>
           <div class="r"><span>Отчёт об ошибке<small id="repNote"></small></span><button type="button" class="link" id="repBtn">Копировать</button></div>
           <pre class="diag" id="diagOut" hidden></pre>
         </div>
-        <h6 class="gh">Свой VPN только для Джея</h6>
+        <h6 class="gh">VPN только для Джея</h6>
         <div class="group" id="vpnBox">
           <div class="r"><span>Состояние<small id="vpnState">Подписка не добавлена</small></span></div>
           <label class="r sw"><span>Включить</span><input type="checkbox" id="vpn_on" disabled></label>
           <label class="r" id="vpnServerRow" hidden><span>Через какой сервер</span><select id="vpn_server"></select></label>
           <label class="r col"><textarea id="vpn_sub" rows="3" autocomplete="off" spellcheck="false" placeholder="Ссылка на подписку"></textarea></label>
           <div class="r"><small id="vpnMsg"></small><span class="actions"><button type="button" class="link" id="vpnSave">Добавить</button><button type="button" class="link" id="vpnRefresh" hidden>Обновить</button><button type="button" class="link" id="vpnClear" hidden>Удалить</button></span></div>
+        </div>
+      </section>
+
+      <!-- Сервер: Ubuntu по SSH -->
+      <section class="tab" data-tab="server" role="tabpanel" hidden>
+        <h6 class="gh">Ubuntu-сервер</h6>
+        <div class="group" id="serverBox">
+          <label class="r"><span>Адрес</span><input id="srv_host" placeholder="192.168.1.10 или имя" spellcheck="false" autocomplete="off"></label>
+          <label class="r"><span>Пользователь</span><input id="srv_user" placeholder="admin" spellcheck="false" autocomplete="off"></label>
+          <label class="r"><span>Порт</span><input id="srv_port" placeholder="22" inputmode="numeric" autocomplete="off"></label>
+          <div class="r"><small id="srvMsg"></small><span class="actions"><button type="button" class="link" id="srvSave">Сохранить</button><button type="button" class="link" id="srvTest">Проверить</button></span></div>
+        </div>
+        <h6 class="gh">Ключ доступа</h6>
+        <div class="group">
+          <div class="r"><span>Ключ Джея</span><button type="button" class="link" id="srvKey">Создать</button></div>
+          <div class="r col" id="srvKeyRow" hidden><pre class="diag" id="srvPub"></pre><div class="line"><small>Добавь эту строку в ~/.ssh/authorized_keys на сервере</small><button type="button" class="link" id="srvCopy">Копировать</button></div></div>
+        </div>
+      </section>
+
+      <!-- Умный дом: Xiaomi -->
+      <section class="tab" data-tab="home" role="tabpanel" hidden>
+        <h6 class="gh">Устройства Xiaomi</h6>
+        <div class="group" id="homeList"></div>
+        <h6 class="gh">Добавить</h6>
+        <div class="group" id="homeBox">
+          <label class="r"><span>Название</span><input id="hm_name" placeholder="Пылесос" autocomplete="off"></label>
+          <label class="r"><span>Тип</span><select id="hm_kind"><option value="vacuum">Робот-пылесос</option><option value="switch">Розетка или лампа</option></select></label>
+          <label class="r"><span>Адрес в сети</span><input id="hm_ip" placeholder="192.168.1.50" inputmode="decimal" autocomplete="off"></label>
+          <label class="r"><span>Токен</span><input id="hm_token" type="password" placeholder="32 символа" spellcheck="false" autocomplete="off"></label>
+          <div class="r"><small id="hmMsg"></small><span class="actions"><button type="button" class="link" id="hmAdd">Добавить</button></span></div>
         </div>
       </section>
 
@@ -197,7 +228,7 @@
 
         <h6 class="gh">Что Джей знает и умеет</h6>
         <div class="group">
-          <button type="button" class="r nav-row" id="btnPc"><span>Мой компьютер<small>загрузка, характеристики, советы, статистика</small></span><i class="chev"></i></button>
+          <button type="button" class="r nav-row" id="btnPc"><span>Мой компьютер</span><i class="chev"></i></button>
           <button type="button" class="r nav-row" id="btnSummary"><span>Память</span><i class="chev"></i></button>
           <button type="button" class="r nav-row" id="btnScenarios"><span>Сценарии</span><i class="chev"></i></button>
         </div>

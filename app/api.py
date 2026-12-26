@@ -62,7 +62,6 @@ class Api:
             "local_wake": bool(c.get("voice.local_wake", True)),
             "local_model": bool(self._safe(spotter.installed, False)) and bool(self._safe(spotter.package_available, False)),
             "voice_interrupt": bool(c.get("voice.barge_in", True)),
-            "yield_mic": bool(c.get("voice.yield_mic", False)),
             "hotkey": c.get("voice.hotkey", "ctrl+alt+j") or "",
             "voice_ready": bool(self._safe(piper.installed, [])),
             "turbo": bool(c.get("turbo", False)),
@@ -279,6 +278,43 @@ class Api:
         self._app.config.set("vpn.selected", "")
         self._app.tunnel.clear_subscription()
         return self._app.tunnel.status()
+
+    # ---- свой сервер по SSH
+
+    def server_state(self):
+        s = self._app.server
+        return {**s.settings(), "has_key": bool(s.public_key()), "public_key": s.public_key()}
+
+    def server_save(self, host, user, port):
+        return {"ok": not (err := self._app.server.save(host, user, port)), "error": err}
+
+    def server_make_key(self):
+        try:
+            return {"ok": True, "public_key": self._app.server.make_key()}
+        except Exception as e:
+            return {"ok": False, "error": str(e)[:200]}
+
+    def server_test(self):
+        try:
+            return {"ok": True, "text": self._app.server.overview()}
+        except Exception as e:
+            return {"ok": False, "text": str(e)[:300]}
+
+    # ---- умный дом
+
+    def home_list(self):
+        return self._app.home.public()
+
+    def home_add(self, name, ip, token, kind):
+        err = self._app.home.add(name, ip, token, kind)
+        return {"ok": not err, "error": err}
+
+    def home_remove(self, name):
+        self._app.home.remove(str(name or ""))
+        return self._app.home.public()
+
+    def home_test(self, name):
+        return self._app.home.run(str(name or ""), "status")
 
     def download_voice(self):
         """Докачка голоса Руслан в фоне; прогресс уходит в окно событием voice_dl."""

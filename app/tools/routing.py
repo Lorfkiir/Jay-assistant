@@ -44,6 +44,10 @@ GROUPS = {
                ("random_pick",)),
     "music": (r"музык|песн|трек|радио|плейлист|волн|яндекс|плеер|альбом|исполнител|громкост",
               ("radio", "app_volume", "audio_output", "now_playing")),
+    "server": (r"сервер|ubuntu|убунт|linux|линукс|docker|докер|контейнер|nginx|сервис|аптайм|journal|журнал сервис|vps|хостинг",
+               ("server_status", "server_logs", "server_action", "server_confirm", "server_cancel")),
+    "home": (r"пылесос|уборк|робот|умный дом|умного дома|розетк|ламп|лампочк|свет\b|торшер|xiaomi|mi home|ксиаоми|сяоми",
+             ("home",)),
     "game": (r"игр|стим|steam|big picture", ("steam_big_picture", "open_app", "arrange_windows")),
 }
 _COMPILED = {k: (re.compile(rx, re.I), names) for k, (rx, names) in GROUPS.items()}

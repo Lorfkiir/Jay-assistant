@@ -113,8 +113,12 @@ class App:
         from core.watching import Watching
         self.watching = Watching()
         self.pc = PC(self.device, self.stats, self.memory)
+        from core.home import Home
+        from core.server import Server
+
+        self.server, self.home = Server(self.config, turns=turns), Home(self.keys)
         registry = toolsetup.build(self.config, self.net, self.memory, self.catalog, self.timers,
-                                   self.info, jay_window=self.jay_window, cleaner=self.cleaner, security=self.security, dictation=self.dictation,
+                                   self.info, tunnel=self.tunnel, server=self.server, home=self.home, jay_window=self.jay_window, cleaner=self.cleaner, security=self.security, dictation=self.dictation,
                                    scenarios=self.scenarios, proactive=self.proactive, turns=turns, device=self.device, watching=self.watching, briefing=lambda: getattr(self, "briefing", None),
                                    pc=lambda: self.pc, open_panel=self.open_panel,
                                    chat=lambda text: self.emit("chat", {"role": "jay", "text": text}), show_card=self.show_card)
@@ -143,12 +147,9 @@ class App:
                                  ready=lambda: bool(self.keys.get(self.config.get("provider", "gemini"))),
                                  deliver=self.deliver_briefing, images=Web(self.net).image,
                                  fields=lambda crypto: self.info.briefing_fields(self.config.get("city", ""), "BTC,ETH,TON,SOL" if crypto else ""))
-        from voice import micuse
-
-        own = micuse.own_markers(paths.HOME)
+        # микрофон всегда общий: Джей слушает и во время игры или звонка, устройство не отдаётся другой программе
         self.mic = Microphone(lambda: self.config.get("voice.input_device", ""), self.controller.on_frame,
-                              self.on_mic, lambda: self.player.active == 0,
-                              busy_by_other=lambda: micuse.other_app_using_mic(own) if self.config.get("voice.yield_mic", False) else "")
+                              self.on_mic, lambda: self.player.active == 0)
         listen = self.controller.manual_listen
 
         def manual_listen():                            # кнопка, трей или горячая клавиша: человек зовёт Джея сам
@@ -482,8 +483,6 @@ class App:
                 self.config.set("proactive.evening", evening)
             if p.get("enabled") and not was_on:
                 self.proactive.set_enabled(True)               # включили заново: снимаем и «молчи до завтра»
-        if "yield_mic" in data:
-            self.config.set("voice.yield_mic", bool(data["yield_mic"]))
             self.mic.force(0.0)
             self.mic._wake.set()
         if "local_wake" in data:

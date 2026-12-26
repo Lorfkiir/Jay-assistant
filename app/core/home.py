@@ -1,0 +1,113 @@
+"""Умный дом: устройства Xiaomi (пылесос, розетки, лампы) по локальной сети. Список хранится в хранилище ключей."""
+import json
+import logging
+
+from .miio import Device, MiioError
+from .text import fold
+
+log = logging.getLogger("home")
+
+KINDS = {"vacuum": "Робот-пылесос", "switch": "Розетка или лампа"}
+KIND_WORDS = {"vacuum": ("пылесос", "робот", "уборщик"), "switch": ("розетк", "лампа", "лампочк", "свет", "торшер")}
+VACUUM_STATES = {1: "запускается", 2: "не на станции", 3: "ждёт", 5: "убирает", 6: "возвращается на станцию", 7: "на пульте", 8: "заряжается",
+                 9: "проблема с зарядкой", 10: "на паузе", 11: "точечная уборка", 12: "ошибка", 14: "обновляется", 15: "едет к станции",
+                 16: "едет в точку", 17: "уборка зоны", 18: "уборка комнаты"}
+FAN = {"тихо": 101, "обычно": 102, "сильно": 103, "максимум": 104}
+ACTIONS = {"vacuum": {"start": "app_start", "stop": "app_stop", "pause": "app_pause", "home": "app_charge", "find": "find_me"}}
+
+
+class Home:
+    def __init__(self, keys, device_factory=Device):
+        self.keys, self.factory = keys, device_factory
+
+    def devices(self) -> list:
+        try:
+            raw = json.loads(self.keys.get("home_devices") or "[]")
+            return [d for d in raw if isinstance(d, dict) and d.get("name") and d.get("ip") and d.get("token")]
+        except ValueError:
+            return []
+
+    def public(self) -> list:
+        return [{"name": d["name"], "ip": d["ip"], "kind": d.get("kind", "vacuum")} for d in self.devices()]
+
+    def _save(self, items):
+        self.keys.set("home_devices", json.dumps(items, ensure_ascii=False))
+
+    def add(self, name, ip, token, kind) -> str:
+        name, ip, token = str(name or "").strip(), str(ip or "").strip(), str(token or "").strip().lower()
+        if kind not in KINDS:
+            return "Выбери тип устройства."
+        if not name or len(name) > 40:
+            return "Дай устройству короткое имя."
+        if not all(c.isdigit() or c == "." for c in ip) or ip.count(".") != 3:
+            return "Адрес устройства: четыре числа через точку, например 192.168.1.50."
+        try:
+            Device(ip, token)
+        except MiioError as e:
+            return str(e).capitalize() + "."
+        items = [d for d in self.devices() if fold(d["name"]) != fold(name)]
+        items.append({"name": name, "ip": ip, "token": token, "kind": kind})
+        self._save(items)
+        return ""
+
+    def remove(self, name):
+        self._save([d for d in self.devices() if d["name"] != name])
+
+    def find(self, query: str = ""):
+        """Устройство по названию или по роду («пылесос»); единственное устройство подходит и без названия."""
+        items = self.devices()
+        q = fold(query or "")
+        if not q:
+            return items[0] if len(items) == 1 else None
+        for d in items:
+            if q in fold(d["name"]) or fold(d["name"]) in q:
+                return d
+        for d in items:
+            if any(w in q for w in KIND_WORDS.get(d.get("kind"), ())):
+                return d
+        return None
+
+    def run(self, device: str = "", action: str = "status", level: str = "") -> str:
+        items = self.devices()
+        if not items:
+            return "Устройства не добавлены: вкладка «Умный дом» в настройках."
+        d = self.find(device)
+        if d is None:
+            return "Уточни устройство. Есть: " + ", ".join(i["name"] for i in items) + "."
+        try:
+            dev = self.factory(d["ip"], d["token"])
+            return self._act(dev, d, str(action or "status").lower(), str(level or "").lower())
+        except MiioError as e:
+            return f"«{d['name']}»: {e}."
+        except ImportError:
+            return "Не хватает компонента для шифрования (cryptography). Переустанови Джея."
+        except OSError as e:
+            return f"«{d['name']}»: нет связи ({str(e)[:80]})."
+
+    def _act(self, dev, d, action, level) -> str:
+        name = d["name"]
+        if d.get("kind") == "switch":
+            if action in ("on", "off"):
+                dev.call("set_properties", [{"did": "jay", "siid": 2, "piid": 1, "value": action == "on"}])
+                return f"«{name}» {'включена' if action == 'on' else 'выключена'}."
+            if action == "status":
+                res = dev.call("get_properties", [{"did": "jay", "siid": 2, "piid": 1}]) or [{}]
+                return f"«{name}» {'включена' if res[0].get('value') else 'выключена'}."
+            return "Для розетки и лампы есть on и off."
+        if action in ACTIONS["vacuum"]:
+            dev.call(ACTIONS["vacuum"][action])
+            return {"start": "Поехал убирать.", "stop": "Остановил уборку.", "pause": "Поставил на паузу.", "home": "Еду на станцию.",
+                    "find": "Подаю сигнал."}[action]
+        if action == "fan":
+            if level not in FAN:
+                return "Мощность: " + ", ".join(FAN) + "."
+            dev.call("set_custom_mode", [FAN[level]])
+            return f"Мощность: {level}."
+        if action == "status":
+            st = (dev.call("get_status") or [{}])[0]
+            state = VACUUM_STATES.get(st.get("state"), "состояние неизвестно")
+            text = f"«{name}»: {state}, заряд {st.get('battery', '?')}%"
+            if st.get("error_code"):
+                text += f", код ошибки {st['error_code']}"
+            return text + "."
+        return "Для пылесоса есть: start, stop, pause, home, find, fan, status."
