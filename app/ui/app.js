@@ -599,7 +599,12 @@ handlers.wake_dl = d => {
 function showGeminiVoice(ready) {
   const on = $("tts_engine").value === "gemini";
   $("gvRow").hidden = !on;
-  $("tts_rate").closest("label").hidden = on;                 // скорость регулируется только у Руслана
+  $("evRow").hidden = $("tts_engine").value !== "edge";
+  $("slRow").hidden = $("tts_engine").value !== "silero";
+  $("slBtn").hidden = $("slRow").dataset.ready === "1";
+  if ($("tts_engine").value === "silero" && $("slRow").dataset.ready !== "1" && !$("slBtn").disabled) $("slNote").textContent = "нужна установка (~300 МБ)";
+  else if (!$("slBtn").disabled) $("slNote").textContent = "";
+  $("tts_rate").closest("label").hidden = on || $("tts_engine").value === "silero";                 // скорость регулируется только у Руслана
   if (ready !== undefined) $("gvRow").dataset.ready = ready ? "1" : "";
   $("gvNote").textContent = $("gvRow").dataset.ready ? "" : "нужен ключ Gemini";
   const own = $("provider").value === "gemini";                   // у нейросети Gemini ключ тот же: второй раз не просим
@@ -607,6 +612,13 @@ function showGeminiVoice(ready) {
   $("gemini_key").placeholder = $("gvRow").dataset.ready ? "ключ сохранён" : "вставь ключ";
 }
 $("tts_engine").onchange = () => showGeminiVoice();
+$("slBtn").onclick = async () => { $("slBtn").disabled = true; $("slNote").textContent = "Устанавливаю…"; await api().install_silero(); };
+handlers.silero_dl = async d => {
+  const note = $("slNote");
+  if (d.error) { note.textContent = "Не вышло: " + d.error; $("slBtn").disabled = false; }
+  else if (d.done) { $("slBtn").disabled = false; fill(await api().get_settings()); loadHealth(); }
+  else note.textContent = d.stage === "модель" ? "Скачиваю модель… " + d.percent + "%" : "Ставлю библиотеку, это пара минут…";
+};
 
 // ---- VPN-подписка: всё применяется сразу, без «Сохранить»
 function renderVpn(st) {
@@ -687,12 +699,39 @@ function renderHome(items) {
     const sm = document.createElement("small"); sm.textContent = (KIND_NAMES[d.kind] || d.kind) + " · " + d.ip; label.append(sm);
     const acts = document.createElement("span"); acts.className = "actions";
     const test = document.createElement("button"); test.type = "button"; test.className = "link"; test.textContent = "Проверить";
-    test.onclick = async () => { sm.textContent = "Спрашиваю…"; sm.textContent = await api().home_test(d.name); };
+    const base = sm.textContent;
+    test.onclick = async () => {
+      sm.textContent = "Спрашиваю…";
+      try { sm.textContent = await api().home_test(d.name); } catch (e) { sm.textContent = "Не получилось"; }
+      setTimeout(() => { sm.textContent = base; }, 8000);
+    };
     const del = document.createElement("button"); del.type = "button"; del.className = "link"; del.textContent = "Удалить";
     del.onclick = async () => renderHome(await api().home_remove(d.name));
     acts.append(test, del); row.append(label, acts); box.append(row);
   }
 }
+$("mcGo").onclick = async () => {
+  $("mcGo").disabled = true; $("mcMsg").textContent = "Вхожу…";
+  let r;
+  try { r = await api().home_cloud($("mc_user").value, $("mc_pass").value, $("mc_region").value); }
+  catch (e) { r = {ok: false, error: "Не получилось связаться с Джеем, попробуй ещё раз", url: "", devices: []}; }
+  finally { $("mc_pass").value = ""; $("mcGo").disabled = false; }
+  $("mcMsg").textContent = r.error;
+  if (r.url) { const b = document.createElement("button"); b.type = "button"; b.className = "link"; b.textContent = "Открыть подтверждение"; b.onclick = () => api().open_url(r.url); $("mcMsg").append(" ", b); }
+  const box = $("cloudList"); box.replaceChildren(); box.hidden = !r.devices.length;
+  for (const d of r.devices) {
+    const row = document.createElement("div"); row.className = "r";
+    const label = document.createElement("span"); label.textContent = d.name || d.model;
+    const sm = document.createElement("small"); sm.textContent = d.model + " · " + d.ip; label.append(sm);
+    const act = document.createElement("span"); act.className = "actions";
+    if (d.kind) {
+      const add = document.createElement("button"); add.type = "button"; add.className = "link"; add.textContent = "Добавить";
+      add.onclick = async () => { const a = await api().home_cloud_add(d.i); if (a.ok) { add.textContent = "Добавлено"; add.disabled = true; loadHome(); } else { sm.textContent = a.error; } };
+      act.append(add);
+    } else { const n = document.createElement("small"); n.textContent = "не поддерживается"; act.append(n); }
+    row.append(label, act); box.append(row);
+  }
+};
 $("hmAdd").onclick = async () => {
   const r = await api().home_add($("hm_name").value, $("hm_ip").value, $("hm_token").value, $("hm_kind").value);
   $("hmMsg").textContent = r.ok ? "Добавлено" : r.error;
@@ -725,7 +764,7 @@ function applyTab(name) {
     $("phIco").innerHTML = tile.querySelector(".tico").innerHTML;
     $("phTitle").textContent = tile.querySelector(".sname").textContent;
   }
-  document.querySelector(".savebar").hidden = !name || IMMEDIATE_TABS.includes(name);
+  document.querySelector(".savebar").hidden = (!name || IMMEDIATE_TABS.includes(name)) && !dirty;   // несохранённые правки не прячем
   $("settings").scrollTo({top: 0});
 }
 function openTab(name) {
@@ -735,8 +774,8 @@ function openTab(name) {
     if (tile) tile.querySelector(".tico").style.viewTransitionName = "";
     $("phIco").style.viewTransitionName = "ico";
     applyTab(name);
-    if (name === "server") loadServer();
-    if (name === "home") loadHome();
+    if (name === "server") loadServer().catch(() => { $("srvMsg").textContent = "Не удалось прочитать настройки сервера"; });
+    if (name === "home") loadHome().catch(() => {});
   });
 }
 function closeTab() {
@@ -841,8 +880,11 @@ function fill(data) {
   step(() => $("provider").replaceChildren(...services.filter(s => s.chat !== false).map(s => new Option(s.title, s.id))));
   step(() => $("stt_provider").replaceChildren(new Option("Как у нейросети", "auto"), ...(data.stt_providers || []).map(id => new Option(titles(id), id))));
   step(() => $("input_device").replaceChildren(new Option("По умолчанию", ""), ...(data.devices || []).map(d => new Option(d, d))));
+  step(() => $("silero_voice").replaceChildren(...(data.silero_voices || []).map(v => new Option(v.title, v.id))));
+  step(() => { $("slRow").dataset.ready = data.silero_ready ? "1" : ""; });
+  step(() => $("edge_voice").replaceChildren(...(data.edge_voices || []).map(v => new Option(v.title, v.id))));
   step(() => $("gemini_voice").replaceChildren(...(data.gemini_voices || []).map(v => new Option(v.title, v.id))));
-  for (const f of ["provider", "stt_provider", "city", "user_name", "input_device", "tts_rate", "sensitivity", "tts_engine", "gemini_voice"]) set(f, data[f]);
+  for (const f of ["provider", "stt_provider", "city", "user_name", "input_device", "tts_rate", "sensitivity", "tts_engine", "gemini_voice", "edge_voice", "silero_voice"]) set(f, data[f]);
   step(() => showGeminiVoice(data.gemini_ready));
   step(() => renderVpn(data.vpn));
   step(() => showTurbo(data.turbo));
@@ -859,8 +901,8 @@ function fill(data) {
 
 function collect() {
   const data = {};
-  for (const f of ["provider", "stt_provider", "city", "user_name", "input_device", "tts_rate", "tts_engine", "gemini_voice", "key", "stt_key", "gemini_key"]) {
-    if (["provider", "stt_provider", "input_device", "tts_rate", "tts_engine", "gemini_voice"].includes(f) && !$(f).value) continue;      // пустой select не затирает настройку
+  for (const f of ["provider", "stt_provider", "city", "user_name", "input_device", "tts_rate", "tts_engine", "gemini_voice", "edge_voice", "silero_voice", "key", "stt_key", "gemini_key"]) {
+    if (["provider", "stt_provider", "input_device", "tts_rate", "tts_engine", "gemini_voice", "edge_voice", "silero_voice"].includes(f) && !$(f).value) continue;      // пустой select не затирает настройку
     data[f] = $(f).value;
   }
   if (settings && data.provider !== settings.provider) data.model = "";            // другой сервис — своя модель по умолчанию
@@ -999,7 +1041,7 @@ $("micTest").onclick = () => api().mic_test();
 var dirty = false, hideBar = 0;            // var: showPanel вызывается раньше этой строки, let дал бы ошибку
 const showBar = () => { clearTimeout(hideBar); $("savebar").classList.add("show"); };
 for (const ev of ["input", "change"]) $("settings").addEventListener(ev, e => {
-  if (e.target.closest("#savebar,#vpnBox,.nav-row,#br_now,#turbo")) return;
+  if (e.target.closest("#savebar,#vpnBox,#serverBox,#homeBox,#cloudBox,.nav-row,#br_now,#turbo")) return;
   if (!e.isTrusted) return;
   dirty = true; $("result").className = ""; $("result").textContent = ""; showBar();
 });

@@ -34,6 +34,7 @@ class Updater:
         self.home = Path(home or paths.HOME)
         self.cache = Path(cache or paths.CACHE / "update")
         self.launch = launch or self._launch
+        self.timeout = 15.0                       # при запуске ставят меньше: проверка не должна задерживать старт
         self.state = {"status": "idle", "version": "", "message": ""}
         self._zip = None
         self._lock = threading.Lock()
@@ -44,7 +45,7 @@ class Updater:
         return repo if REPO_RE.match(repo) else ""
 
     def _json(self, url):
-        data = self.net.get_bytes("update", url, timeout=15.0, headers={"Accept": "application/vnd.github+json", "User-Agent": "Jay-updater"},
+        data = self.net.get_bytes("update", url, timeout=self.timeout, headers={"Accept": "application/vnd.github+json", "User-Agent": "Jay-updater"},
                                   limit=2_000_000)
         return json.loads(data.decode("utf-8"))
 
@@ -80,7 +81,7 @@ class Updater:
                 return self.state
             try:
                 self.cache.mkdir(parents=True, exist_ok=True)
-                sums = self.net.get_bytes("update", rel["sums"], timeout=15.0, headers={"User-Agent": "Jay-updater"}, limit=100_000).decode("utf-8", "replace")
+                sums = self.net.get_bytes("update", rel["sums"], timeout=max(self.timeout, 8.0), headers={"User-Agent": "Jay-updater"}, limit=100_000).decode("utf-8", "replace")
                 expected = ""
                 for line in sums.splitlines():
                     parts = line.split()
@@ -88,11 +89,14 @@ class Updater:
                         expected = parts[0].lower()
                 if not expected:
                     raise ValueError("в SHA256SUMS.txt нет суммы для архива")
+                target = self.cache / f"Jay-update-{rel['tag']}.zip"
+                if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == expected:
+                    self._zip = target                                          # уже скачан раньше (фоновой проверкой): второй раз не качаем
+                    return self._set("ready", version=rel["tag"])
                 blob = self.net.get_bytes("update", rel["zip"], timeout=120.0, headers={"User-Agent": "Jay-updater"}, limit=MAX_ZIP)
                 if hashlib.sha256(blob).hexdigest() != expected:
                     raise ValueError("контрольная сумма не совпала")
                 self._verify_zip(blob, rel["tag"])
-                target = self.cache / f"Jay-update-{rel['tag']}.zip"
                 part = target.with_suffix(".part")
                 part.write_bytes(blob)
                 part.replace(target)
@@ -116,8 +120,36 @@ class Updater:
                 raise ValueError("версия в архиве не совпадает с релизом")
 
     # ---------- установка ----------
-    def install(self, pid):
-        """Запускает отдельный процесс замены. Вызывающий после этого сам завершает Джея."""
+    def settle(self):
+        """Итог прошлой замены: считает неудачи подряд и чистит кэш. Вызывается и при запуске (до проверки обновлений), и из приложения:
+        иначе откат новой версии зациклил бы запуск, потому что счётчик не успевал бы вырасти."""
+        res = self.last_result()
+        target = self.config.get("update.target", "")
+        before = self.config.get("update.installed_from", "")
+        self.config.set("update.installed_from", "")
+        self.config.set("update.target", "")
+        if not before and not target:
+            return
+        failed = (res and not res.get("ok")) or (target and self.version != target)
+        if failed:
+            count = int(self.config.get("update.fail_count", 0) or 0) + 1 if self.config.get("update.failed", "") == target else 1
+            self.config.set("update.failed", target)
+            self.config.set("update.fail_count", count)
+            if count >= 3:
+                why = str((res or {}).get("error", "")) or f"запущена версия {self.version}"
+                self.config.set("update.notify", f"Обновление до {target} не получается, остаётся прежняя версия. Причина: {why[:300]}. "
+                                "Подробности: C:\\Jay\\logs\\update.log. Можно скачать Jay-Setup.exe с GitHub и поставить поверх.")
+        else:
+            self.config.set("update.failed", "")
+            self.config.set("update.fail_count", 0)
+            for old in self.cache.glob("Jay-update-*.zip"):          # применённый архив больше не нужен
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+
+    def install(self, pid, args=()):
+        """Запускает отдельный процесс замены. Вызывающий после этого сам завершает Джея. args (например --tray) передаются новому запуску."""
         if self.state.get("status") != "ready" or not self._zip or not self._zip.exists():
             return False
         try:
@@ -125,7 +157,7 @@ class Updater:
             helper = self.cache / "updater_apply.py"
             shutil.copy2(Path(__file__).with_name("updater_apply.py"), helper)
             self.result_file.unlink(missing_ok=True)
-            self.launch([self._python(), str(helper), str(int(pid)), str(self.home), str(self._zip), str(self.result_file)])
+            self.launch([self._python(), str(helper), str(int(pid)), str(self.home), str(self._zip), str(self.result_file), *[a for a in args if a == "--tray"]])
         except Exception:
             log.exception("не удалось запустить замену")
             return False

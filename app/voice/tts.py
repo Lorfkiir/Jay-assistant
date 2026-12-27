@@ -200,11 +200,12 @@ def tidy(samples, rate=sounds.RATE):
 
 class Engine:
     """Синтез речи. submit() сразу возвращает Future с (samples, rate).
-    Два голоса: Руслан (локальный Piper, без интернета) и Gemini (облако, живее). Если выбран Gemini, а он недоступен
-    (нет ключа, лимит, сеть), предложение произносит Руслан, если он скачан."""
+    Голоса: Edge (нейроголос Microsoft, бесплатно и без лимитов), Gemini (облако, ключ пользователя) и Руслан (локальный Piper).
+    Порядок при выборе Edge: Edge, Gemini (если есть ключ), Руслан. Если выбранный недоступен, говорит следующий."""
 
-    def __init__(self, config, net=None, folder=None, concurrency=3, piper=None, keys=None, gemini=None):
-        self.config, self.net, self.piper, self.keys, self.gemini = config, net, piper, keys, gemini
+    def __init__(self, config, net=None, folder=None, concurrency=3, piper=None, keys=None, gemini=None, edge=None, silero=None):
+        self.config, self.net, self.piper, self.keys, self.gemini, self.edge = config, net, piper, keys, gemini, edge
+        self.silero = silero
         self.folder = folder or paths.CACHE
         self.concurrency = concurrency
         self.loop = None
@@ -259,11 +260,34 @@ class Engine:
             self.gemini = GeminiVoice(self.net, self.keys, self.config)
         return self.gemini
 
+    def _silero(self):
+        if self.silero is None:
+            from .silero import Silero
+
+            self.silero = Silero(sounds.RATE)
+        return self.silero
+
+    def _edge(self):
+        if self.edge is None:
+            from .edge import EdgeVoice
+
+            self.edge = EdgeVoice(self.config)
+        return self.edge
+
     def choose(self, prefer=None):
         """-> [(вид, id голоса)] по порядку попыток: Gemini (если выбран и доступен), затем Руслан (если скачан)."""
         order = []
-        if prefer != "piper" and self.config.get("voice.tts_engine", "gemini") == "gemini" \
-                and self.net is not None and self.keys is not None:
+        engine = self.config.get("voice.tts_engine", "edge")
+        if prefer != "piper" and engine == "silero" and self._silero().available():
+            from .silero import DEFAULT_SPEAKER
+
+            order.append(("silero", self.config.get("voice.silero_voice", DEFAULT_SPEAKER) or DEFAULT_SPEAKER))
+        if prefer != "piper" and engine in ("edge", "silero"):
+            from .edge import DEFAULT_VOICE as EDGE_VOICE
+
+            if self._edge().available():
+                order.append(("edge", self.config.get("voice.edge_voice", EDGE_VOICE) or EDGE_VOICE))
+        if prefer != "piper" and engine in ("edge", "gemini") and self.net is not None and self.keys is not None:
             from .gemini_tts import DEFAULT_VOICE
 
             if self._gemini().available():
@@ -293,7 +317,13 @@ class Engine:
         async with self.sem:
             for kind, voice in order:
                 try:
-                    if kind == "gemini":                    # сеть: в отдельном потоке, чтобы не блокировать цикл озвучки
+                    if kind == "silero":                    # локально: отдельный поток модели
+                        job = self._silero().synth(speakable(text), voice)
+                        samples = await asyncio.wait_for(asyncio.wrap_future(job), 25)
+                    elif kind == "edge":
+                        samples = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
+                            None, self._edge().synth, speakable(text), voice, self.tempo()), 14)
+                    elif kind == "gemini":                    # сеть: в отдельном потоке, чтобы не блокировать цикл озвучки
                         started = time.monotonic()
                         try:
                             samples = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
@@ -328,7 +358,9 @@ class Engine:
 
     def warm(self):
         """Заранее открыть соединение с Gemini, если он выбран (ускоряет первую фразу)."""
-        if self.config.get("voice.tts_engine", "gemini") == "gemini" and self.net is not None and self.keys is not None:
+        if self.config.get("voice.tts_engine", "edge") == "silero" and self._silero().available():
+            threading.Thread(target=self._silero().warm, daemon=True, name="silero-warm").start()
+        if self.config.get("voice.tts_engine", "edge") in ("gemini", "edge") and self.net is not None and self.keys is not None:
             self._gemini().warm()
 
     def prepare_cache(self):
@@ -422,7 +454,7 @@ class Speech:
                 except Exception as e:
                     self._fail(e)
                     continue
-                if self.kind == "gemini" and getattr(self.engine, "last_kind", "gemini") == "piper":
+                if self.kind in ("gemini", "edge", "silero") and getattr(self.engine, "last_kind", self.kind) == "piper":
                     self.kind = "piper"           # Gemini споткнулся: остаток реплики говорит Руслан, без возврата туда-сюда
                 try:
                     if out is None:

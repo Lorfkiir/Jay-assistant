@@ -17,6 +17,10 @@ class MiioError(Exception):
     pass
 
 
+class MiioTimeout(MiioError):
+    """Устройство не отвечает совсем: пробовать другие команды бессмысленно."""
+
+
 def _cipher(token: bytes):
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -67,12 +71,17 @@ class Device:
         self._ids = itertools.count(int(time.time()) % 100000 + 1)
         self.device_id, self._delta = None, 0
 
-    def _exchange(self, sock, data: bytes) -> bytes:
-        sock.sendto(data, (self.ip, PORT))
-        try:
-            return sock.recvfrom(4096)[0]
-        except socket.timeout:
-            raise MiioError("устройство не отвечает: проверь адрес и что оно включено") from None
+    def _exchange(self, sock, data: bytes, tries: int = 3) -> bytes:
+        """UDP иногда теряет пакеты: до трёх попыток."""
+        for attempt in range(tries):
+            sock.sendto(data, (self.ip, PORT))
+            try:
+                return sock.recvfrom(4096)[0]
+            except socket.timeout:
+                continue
+            except OSError as e:
+                raise MiioTimeout("нет связи с устройством: " + str(e)[:80]) from None
+        raise MiioTimeout("устройство не отвечает: проверь адрес и что оно включено")
 
     def call(self, method: str, params=None):
         sock = self._factory()
@@ -91,6 +100,9 @@ class Device:
             data = json.loads(reply.rstrip(b"\0").decode("utf-8", "replace"))
         except ValueError:
             raise MiioError("устройство прислало непонятный ответ") from None
-        if "error" in data:
-            raise MiioError(str((data["error"] or {}).get("message", data["error"]))[:120])
+        if not isinstance(data, dict):
+            raise MiioError("устройство прислало непонятный ответ")
+        if data.get("error"):
+            err = data["error"]
+            raise MiioError(str(err.get("message", err) if isinstance(err, dict) else err)[:120])
         return data.get("result")

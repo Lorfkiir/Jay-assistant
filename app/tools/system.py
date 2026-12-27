@@ -1,5 +1,4 @@
 """Инструменты управления Windows: окна, питание, буфер, клавиши, папки, предпочтения."""
-import os
 import time
 from pathlib import Path
 

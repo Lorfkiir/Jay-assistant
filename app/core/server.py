@@ -9,7 +9,6 @@ import re
 import shutil
 from pathlib import Path
 
-from . import paths
 from .confirm import Pending
 from .util import human_size, run, user_home
 
@@ -20,7 +19,7 @@ HOST_RE = re.compile(r"^[A-Za-z0-9._:-]{1,253}$")
 USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 
 OVERVIEW = (
-    "echo UP=$(uptime -p 2>/dev/null); echo LOAD=$(cut -d' ' -f1-3 /proc/loadavg); "
+    "echo UP=$(cut -d. -f1 /proc/uptime); echo LOAD=$(cut -d' ' -f1-3 /proc/loadavg); "
     "echo MEM=$(free -m | awk '/Mem:/{print $3\" \"$2}'); echo DISK=$(df -h / | awk 'NR==2{print $3\" \"$2\" \"$5}'); "
     "echo TEMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null); "
     "echo FAILED=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | tr '\\n' ' '); "
@@ -64,6 +63,20 @@ def explain(out: str) -> str:
     if "a password is required" in low or "sudo:" in low:
         return "Для этого действия нужен sudo без пароля для этого пользователя."
     return (out or "").strip()[-300:] or "неизвестная ошибка"
+
+
+def uptime_ru(seconds: int) -> str:
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes = rest // 60
+    out = []
+    if days:
+        out.append(f"{days} дн.")
+    if hours:
+        out.append(f"{hours} ч")
+    if minutes or not out:
+        out.append(f"{minutes} мин")
+    return " ".join(out)
 
 
 class Server:
@@ -129,7 +142,8 @@ class Server:
             raise RuntimeError("Сервер не настроен: вкладка «Сервер» в настройках.")
         if not self.public_key():
             raise RuntimeError("Нет ключа: создай его во вкладке «Сервер».")
-        args = [self.find_ssh(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new",
+        args = [self.find_ssh(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ConnectionAttempts=1", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
+                "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR",
                 "-o", "IdentitiesOnly=yes", "-i", str(self.key_path), "-p", str(s["port"]), f"{s['user']}@{s['host']}", command]
         try:
             code, out = self.runner(args, timeout=timeout)
@@ -156,8 +170,8 @@ class Server:
         if not d:
             return "Сервер ответил, но данных нет: " + out.strip()[:200]
         parts = []
-        if d.get("UP"):
-            parts.append(d["UP"].replace("up ", "работает ", 1))
+        if d.get("UP", "").isdigit():
+            parts.append("работает " + uptime_ru(int(d["UP"])))
         if d.get("LOAD"):
             parts.append("нагрузка " + d["LOAD"])
         mem = d.get("MEM", "").split()
@@ -232,8 +246,8 @@ class Server:
         try:
             code, out = self.exec(template.format(name=name), timeout=timeout)
         except RuntimeError as e:
-            if action in ("reboot", "shutdown"):
-                return f"Команда отправлена: {label.format(name=name)}."       # сервер оборвал соединение сам
+            if action in ("reboot", "shutdown") and any(m in str(e).lower() for m in ("closed by remote", "connection reset", "broken pipe")):
+                return f"Команда отправлена: {label.format(name=name)}."       # сервер оборвал соединение сам, это норма при перезагрузке
             return str(e)
         if code != 0:
             return f"Не вышло: {explain(out)}"

@@ -9,6 +9,9 @@ from providers.catalog import SERVICES, STT_PROVIDERS
 from providers.stt import resolve_provider
 from voice import mic, piper, spotter
 from voice.gemini_tts import VOICES as GEMINI_VOICES
+from voice.edge import VOICES as EDGE_VOICES
+from voice import silero
+from voice.silero import SPEAKERS as SILERO_VOICES
 
 log = logging.getLogger("api")
 
@@ -66,7 +69,12 @@ class Api:
             "voice_ready": bool(self._safe(piper.installed, [])),
             "turbo": bool(c.get("turbo", False)),
             "tts_rate": c.get("voice.tts_rate", "+8%"),
-            "tts_engine": c.get("voice.tts_engine", "gemini"),
+            "tts_engine": c.get("voice.tts_engine", "edge"),
+            "silero_voice": c.get("voice.silero_voice", "eugeny") or "eugeny",
+            "silero_voices": [{"id": i, "title": t} for i, t in SILERO_VOICES],
+            "silero_ready": bool(self._safe(silero.ready, False)),
+            "edge_voice": c.get("voice.edge_voice", "ru-RU-DmitryNeural") or "ru-RU-DmitryNeural",
+            "edge_voices": [{"id": i, "title": t} for i, t in EDGE_VOICES],
             "gemini_voice": c.get("voice.gemini_voice", "Charon") or "Charon",
             "gemini_voices": [{"id": i, "title": t} for i, t in GEMINI_VOICES],
             "gemini_ready": bool(keys.get("gemini")),
@@ -101,7 +109,19 @@ class Api:
         mic_ = a.mic_status
         add("mic", "Микрофон", "ok" if mic_.get("ok") else "bad", mic_.get("text") or ("Слышу" if mic_.get("ok") else "Микрофон недоступен"), "" if mic_.get("ok") else "mic")
         ready = bool(self._safe(piper.installed, []))
-        if a.config.get("voice.tts_engine", "gemini") == "gemini":
+        engine = a.config.get("voice.tts_engine", "edge")
+        if engine == "silero":
+            if silero.ready():
+                add("voice", "Голос", "ok", "Silero (на компьютере)" if not a.voice._silero().failed else "Silero не запустился, говорит запасной голос", "")
+            else:
+                add("voice", "Голос", "warn", "Silero не установлен: нажми «Установить» в настройках голоса, пока говорит запасной", "voice")
+        elif engine == "edge":
+            edge = a.voice._edge()
+            if edge.available():
+                add("voice", "Голос", "ok", "Нейроголос Edge", "")
+            else:
+                add("voice", "Голос", "warn", f"Edge временно недоступен ({edge.last_error or 'нет связи'}), говорит запасной голос", "")
+        elif engine == "gemini":
             error = getattr(a.voice.gemini, "last_error", "")
             if not a.keys.get("gemini"):
                 add("voice", "Голос", "warn", "Для голоса Gemini нужен ключ Gemini, пока говорит Руслан. Вставь ключ в «Голос» или выбери Руслана", "gemkey")
@@ -153,7 +173,7 @@ class Api:
         try:
             c = a.config
             rows.append("провайдер: %s, модель: %s, голос: %s, турбо: %s, VPN: %s" % (
-                c.get("provider"), c.get("model") or "по умолчанию", c.get("voice.tts_engine", "gemini"),
+                c.get("provider"), c.get("model") or "по умолчанию", c.get("voice.tts_engine", "edge"),
                 bool(c.get("turbo")), bool(c.get("vpn.enabled"))))
             rows.append("тайминги, мс: " + "; ".join(", ".join(f"{k} {v}" for k, v in r.items() if v is not None)
                                                       for r in list(a.controller.timings)[:5]))
@@ -309,6 +329,33 @@ class Api:
         err = self._app.home.add(name, ip, token, kind)
         return {"ok": not err, "error": err}
 
+    def home_cloud(self, user, password, region):
+        """Войти в аккаунт Xiaomi и показать устройства с токенами. Пароль нигде не сохраняется."""
+        from core import xiaomi_cloud as xc
+
+        try:
+            devices = xc.fetch_devices(str(user or ""), str(password or ""), str(region or "de"))
+        except xc.NeedsApproval as e:
+            return {"ok": False, "error": "Xiaomi просит подтвердить вход. Открой ссылку, подтверди и повтори.", "url": e.url, "devices": []}
+        except xc.CloudError as e:
+            return {"ok": False, "error": str(e), "url": "", "devices": []}
+        except Exception as e:
+            return {"ok": False, "error": "Не получилось: " + str(e)[:120], "url": "", "devices": []}
+        self._cloud_found = devices
+        return {"ok": True, "error": "" if devices else "Устройств с адресом в сети не найдено. Попробуй другой регион.", "url": "",
+                "devices": [{"i": i, "name": d["name"], "ip": d["ip"], "model": d["model"], "kind": d["kind"]} for i, d in enumerate(devices)]}
+
+    def home_cloud_add(self, index):
+        items = getattr(self, "_cloud_found", [])
+        try:
+            d = items[int(index)]
+        except (IndexError, ValueError, TypeError):
+            return {"ok": False, "error": "Список устарел, войди заново."}
+        if not d["kind"]:
+            return {"ok": False, "error": "Джей пока не умеет управлять этой моделью (" + d["model"] + ")."}
+        err = self._app.home.add(d["name"] or d["model"], d["ip"], d["token"], d["kind"])
+        return {"ok": not err, "error": err}
+
     def home_remove(self, name):
         self._app.home.remove(str(name or ""))
         return self._app.home.public()
@@ -337,6 +384,28 @@ class Api:
                 emit("voice_dl", {"id": voice_id, "error": str(e)[:200]})
 
         threading.Thread(target=work, daemon=True, name="voice-download").start()
+        return True
+
+    def install_silero(self):
+        """Установка Silero в фоне: torch (pip) и модель. Прогресс уходит событием silero_dl."""
+        emit = self._app.bridge.emit
+
+        def work():
+            last = [("", -1)]
+
+            def progress(stage, pct):
+                if (stage, pct) != last[0]:
+                    last[0] = (stage, pct)
+                    emit("silero_dl", {"stage": stage, "percent": pct})
+
+            try:
+                silero.setup(progress, proxy=self._app.download_proxy())
+                self._app.voice.silero = None            # заново: сбросить прежний отказ
+                emit("silero_dl", {"done": True})
+            except Exception as e:
+                emit("silero_dl", {"error": str(e)[:200]})
+
+        threading.Thread(target=work, daemon=True, name="silero-install").start()
         return True
 
     def download_wake(self):

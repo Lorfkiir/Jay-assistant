@@ -131,6 +131,11 @@ class Hotkeys:
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
+def autostart_command() -> str:
+    """С Windows Джей стартует тихо, в трее (--tray): слушает «Джей», окно не вылезает на экран при каждом входе."""
+    return f'"{paths.HOME / "Jay.exe"}" --tray'
+
+
 def set_autostart(enabled: bool):
     if not IS_WINDOWS:
         return
@@ -138,7 +143,7 @@ def set_autostart(enabled: bool):
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
         if enabled:
-            winreg.SetValueEx(key, "Jay", 0, winreg.REG_SZ, f'"{paths.HOME / "Jay.exe"}"')
+            winreg.SetValueEx(key, "Jay", 0, winreg.REG_SZ, autostart_command())
         else:
             try:
                 winreg.DeleteValue(key, "Jay")

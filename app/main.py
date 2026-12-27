@@ -1,4 +1,5 @@
 """Точка входа Jay."""
+import json
 import logging
 import os
 import random
@@ -510,8 +511,16 @@ class App:
 
         if data.get("tts_rate") and _re.fullmatch(r"[+-]\d{1,3}%", str(data["tts_rate"]).strip()):      # мусор вроде «быстро» ломал бы синтез
             self.config.set("voice.tts_rate", str(data["tts_rate"]).strip())
-        if data.get("tts_engine") in ("piper", "gemini"):
+        if data.get("tts_engine") in ("piper", "gemini", "edge", "silero"):
             self.config.set("voice.tts_engine", data["tts_engine"])
+            from voice.edge import VOICES as _EV
+
+            from voice.silero import SPEAKERS as _SV
+
+            if data.get("silero_voice") in {i for i, _ in _SV}:
+                self.config.set("voice.silero_voice", data["silero_voice"])
+            if data.get("edge_voice") in {i for i, _ in _EV}:
+                self.config.set("voice.edge_voice", data["edge_voice"])
             if data.get("gemini_voice"):
                 self.config.set("voice.gemini_voice", str(data["gemini_voice"]))
             threading.Thread(target=self.voice.warm, daemon=True, name="tts-warm").start()   # первая фраза без рукопожатия
@@ -559,7 +568,7 @@ class App:
         return timer
 
     def update_install(self):
-        if not self.updater.install(os.getpid()):
+        if not self.updater.install(os.getpid(), ["--tray"] if self.hidden else []):
             return False
         self._after(0.6, self.quit)                        # скрипт замены ждёт, пока Джей закроется
         killer = threading.Timer(8.0, lambda: os._exit(0))             # если что-то держит процесс, закрываем жёстко
@@ -581,9 +590,8 @@ class App:
                         misses += 1
                         wait = 30 * misses                              # интернета может ещё не быть: пробуем чаще
                     elif state["status"] == "ready" and self.auto_update_ok(state["version"]):
-                        if self.controller.fsm.state in ("IDLE",) or time.monotonic() - self.started < 120:
+                        if self.update_quiet_moment():
                             if self.update_install():
-                                self.emit("chat", {"role": "jay", "text": f"Нашёл версию {state['version']}. Обновляюсь и перезапущусь."})
                                 return
                             log.warning("помощник замены обновления не запустился")
                             wait = 3600                                  # не вышло: тихо повторим позже, цикл не умирает
@@ -594,32 +602,40 @@ class App:
             if stop.wait(wait):
                 return
 
+    def update_quiet_moment(self) -> bool:
+        """Перезапуск незаметен только когда Джей не занят разговором и человек не в полноэкранном приложении (игра, фильм)."""
+        if self.controller.fsm.state not in ("IDLE",) and time.monotonic() - self.started >= 120:
+            return False
+        try:
+            from tools import win
+
+            return not win.fullscreen_active()
+        except Exception:
+            return True
+
     def auto_update_ok(self, version):
-        """Сам ставим, только если включено и эта версия раньше не ломалась."""
-        return bool(self.config.get("update.auto", True)) and self.config.get("update.failed", "") != version
+        """Сам ставим, если включено и эта версия не ломалась трижды подряд (один сбой бывает из-за антивируса, поэтому пробуем ещё)."""
+        if not self.config.get("update.auto", True):
+            return False
+        return self.config.get("update.failed", "") != version or int(self.config.get("update.fail_count", 0) or 0) < 3
 
     def announce_update(self):
-        """Итог прошлой замены: сообщаем, обновился ли Джей, и если нет, то почему."""
-        res = self.updater.last_result()
-        target = self.config.get("update.target", "")
-        before = self.config.get("update.installed_from", "")
-        self.config.set("update.installed_from", "")
-        self.config.set("update.target", "")
-        if not before and not target:
-            return
-        if res and not res.get("ok"):
-            self.config.set("update.failed", target)
-            self.emit("chat", {"role": "error", "text": "Обновление не удалось, остался прежний Джей. Причина: " + str(res.get("error", ""))[:300]
-                               + ". Подробности: C:\\Jay\\logs\\update.log"})
-        elif target and self.updater.version != target:
-            self.config.set("update.failed", target)
-            self.emit("chat", {"role": "error", "text": f"Обновление до {target} не применилось: запущена версия {self.updater.version}. "
-                               "Смотри C:\\Jay\\logs\\update.log. Можно скачать Jay-Setup.exe с GitHub и поставить поверх."})
-        else:
-            self.config.set("update.failed", "")
-            self.emit("chat", {"role": "jay", "text": f"Обновился до версии {self.updater.version}."})
+        """Итог прошлой замены: молчим, пока всё хорошо; говорим, только если обновление не получается трижды подряд."""
+        self.updater.settle()
+        note = self.config.get("update.notify", "")
+        if note:
+            self.config.set("update.notify", "")
+            self.emit("chat", {"role": "error", "text": note})
+
+    def mark_started(self):
+        """Отметка «новая версия дошла до работы»: по ней помощник обновления понимает, что откат не нужен."""
+        try:
+            (paths.DATA / "started.json").write_text(json.dumps({"version": self.updater.version, "time": time.time()}), encoding="utf-8")
+        except OSError:
+            log.warning("не удалось записать started.json")
 
     def background(self):
+        self.mark_started()
         self.tunnel.start()                                            # раньше всего остального: первые запросы уже должны идти через него
         threads = [(self.mic.run, self.stop), (self.controller.stt_loop, self.stop),
                    (self.controller.tick_loop, self.stop), (self.timers.loop, self.stop), (self.briefing.loop, self.stop), (self.proactive.loop, self.stop),
@@ -676,7 +692,8 @@ class App:
         try:
             from voice import piper
 
-            gemini_voice = self.config.get("voice.tts_engine", "gemini") == "gemini" and bool(self.keys.get("gemini"))
+            engine = self.config.get("voice.tts_engine", "edge")
+            gemini_voice = engine in ("edge", "silero") or (engine == "gemini" and bool(self.keys.get("gemini")))
             if not piper.installed() and not gemini_voice:         # есть Gemini-голос с ключом — молчать нечего
                 self.bridge.emit("chat", {"role": "error", "text": "Голос не готов: пока Джей отвечает только текстом. "
                                           "Настройки → Голос → «Скачать»."})
@@ -698,6 +715,10 @@ def main():
         instance.signal()
         return
     try:
+        import bootupdate
+
+        if bootupdate.run(sys.argv):               # новая версия есть: помощник заменит программу и запустит её сам
+            return
         app = App()
         instance.watch(app.show, app.stop)
         app.run(hidden="--tray" in sys.argv)

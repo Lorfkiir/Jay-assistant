@@ -1,14 +1,15 @@
 """Умный дом: устройства Xiaomi (пылесос, розетки, лампы) по локальной сети. Список хранится в хранилище ключей."""
+import ipaddress
 import json
 import logging
 
-from .miio import Device, MiioError
+from .miio import Device, MiioError, MiioTimeout
 from .text import fold
 
 log = logging.getLogger("home")
 
 KINDS = {"vacuum": "Робот-пылесос", "switch": "Розетка или лампа"}
-KIND_WORDS = {"vacuum": ("пылесос", "робот", "уборщик"), "switch": ("розетк", "лампа", "лампочк", "свет", "торшер")}
+KIND_WORDS = {"vacuum": ("пылесос", "робот", "уборщик"), "switch": ("розетк", "ламп", "свет", "торшер")}
 VACUUM_STATES = {1: "запускается", 2: "не на станции", 3: "ждёт", 5: "убирает", 6: "возвращается на станцию", 7: "на пульте", 8: "заряжается",
                  9: "проблема с зарядкой", 10: "на паузе", 11: "точечная уборка", 12: "ошибка", 14: "обновляется", 15: "едет к станции",
                  16: "едет в точку", 17: "уборка зоны", 18: "уборка комнаты"}
@@ -39,7 +40,9 @@ class Home:
             return "Выбери тип устройства."
         if not name or len(name) > 40:
             return "Дай устройству короткое имя."
-        if not all(c.isdigit() or c == "." for c in ip) or ip.count(".") != 3:
+        try:
+            ipaddress.IPv4Address(ip)
+        except ValueError:
             return "Адрес устройства: четыре числа через точку, например 192.168.1.50."
         try:
             Device(ip, token)
@@ -59,13 +62,14 @@ class Home:
         q = fold(query or "")
         if not q:
             return items[0] if len(items) == 1 else None
-        for d in items:
-            if q in fold(d["name"]) or fold(d["name"]) in q:
+        for d in items:                                                     # точное название
+            if fold(d["name"]) == q:
                 return d
-        for d in items:
-            if any(w in q for w in KIND_WORDS.get(d.get("kind"), ())):
-                return d
-        return None
+        named = [d for d in items if q in fold(d["name"]) or fold(d["name"]) in q]
+        if named:
+            return max(named, key=lambda d: len(fold(d["name"]))) if len({len(fold(d["name"])) for d in named}) == len(named) else None
+        kind = [d for d in items if any(w in q for w in KIND_WORDS.get(d.get("kind"), ()))]
+        return kind[0] if len(kind) == 1 else None                          # несколько подходящих: пусть уточнят, чем выключать не то
 
     def run(self, device: str = "", action: str = "status", level: str = "") -> str:
         items = self.devices()
@@ -84,15 +88,56 @@ class Home:
         except OSError as e:
             return f"«{d['name']}»: нет связи ({str(e)[:80]})."
 
+    @staticmethod
+    def _switch_state(dev) -> str:
+        try:
+            res = dev.call("get_properties", [{"did": "jay", "siid": 2, "piid": 1}])
+            if isinstance(res, list) and res and isinstance(res[0], dict) and res[0].get("code", 0) == 0 and "value" in res[0]:
+                return "включена" if res[0]["value"] else "выключена"
+        except MiioTimeout:
+            raise
+        except MiioError:
+            pass
+        try:                                                            # старые розетки и лампы
+            res = dev.call("get_prop", ["power"])
+            if isinstance(res, list) and res:
+                return "включена" if str(res[0]).lower() in ("on", "true", "1") else "выключена"
+        except MiioTimeout:
+            raise
+        except MiioError:
+            pass
+        return "в неизвестном состоянии: устройство не отдаёт его"
+
+    @staticmethod
+    def _switch(dev, on: bool):
+        """Новые устройства понимают MIoT (set_properties), старые розетки и лампы только set_power / set_on."""
+        error = None
+        try:
+            res = dev.call("set_properties", [{"did": "jay", "siid": 2, "piid": 1, "value": on}])
+            if not (isinstance(res, list) and res and isinstance(res[0], dict) and res[0].get("code", 0) != 0):
+                return
+        except MiioTimeout:
+            raise
+        except MiioError as e:
+            error = e
+        for method, params in (("set_power", ["on" if on else "off"]), ("set_on" if on else "set_off", [])):
+            try:
+                dev.call(method, params)
+                return
+            except MiioTimeout:
+                raise
+            except MiioError as e:
+                error = e
+        raise error or MiioError("устройство не поддерживает включение")
+
     def _act(self, dev, d, action, level) -> str:
         name = d["name"]
         if d.get("kind") == "switch":
             if action in ("on", "off"):
-                dev.call("set_properties", [{"did": "jay", "siid": 2, "piid": 1, "value": action == "on"}])
+                self._switch(dev, action == "on")
                 return f"«{name}» {'включена' if action == 'on' else 'выключена'}."
             if action == "status":
-                res = dev.call("get_properties", [{"did": "jay", "siid": 2, "piid": 1}]) or [{}]
-                return f"«{name}» {'включена' if res[0].get('value') else 'выключена'}."
+                return f"«{name}» {self._switch_state(dev)}."
             return "Для розетки и лампы есть on и off."
         if action in ACTIONS["vacuum"]:
             dev.call(ACTIONS["vacuum"][action])

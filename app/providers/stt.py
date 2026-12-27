@@ -2,7 +2,6 @@
 import base64
 import io
 import logging
-import re
 import wave
 
 from core.net import ApiError, NetError
