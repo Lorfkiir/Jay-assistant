@@ -583,33 +583,20 @@ const handlers = {
   timings: showTimings,
 };
 
-handlers.voice_dl = async d => {
-  const note = $("dlNote");
-  if (d.error) { note.textContent = "Не скачалось: " + d.error; $("dlBtn").disabled = false; }
-  else if (d.done) { note.textContent = ""; $("dlBtn").disabled = false; fill(await api().get_settings()); loadHealth(); }
-  else note.textContent = "Скачиваю голос… " + d.percent + "%";
-};
 handlers.wake_dl = d => {
   const note = $("wakeState");
   if (d.error) note.textContent = "Не скачалось: " + d.error;
   else if (d.done) { note.textContent = "Готово"; loadHealth(); }
   else note.textContent = "Скачиваю модель… " + d.percent + "%";
 };
-// ---- голос Gemini: выбор голоса виден только когда он выбран
-function showGeminiVoice(ready) {
-  const on = $("tts_engine").value === "gemini";
-  $("gvRow").hidden = !on;
-  $("evRow").hidden = $("tts_engine").value !== "edge";
-  $("slRow").hidden = $("tts_engine").value !== "silero";
+// ---- голос: нужные строки видны только у выбранного движка
+function showGeminiVoice() {
+  const engine = $("tts_engine").value;
+  $("evRow").hidden = engine !== "edge";
+  $("slRow").hidden = engine !== "silero";
   $("slBtn").hidden = $("slRow").dataset.ready === "1";
-  if ($("tts_engine").value === "silero" && $("slRow").dataset.ready !== "1" && !$("slBtn").disabled) $("slNote").textContent = "нужна установка (~300 МБ)";
-  else if (!$("slBtn").disabled) $("slNote").textContent = "";
-  $("tts_rate").closest("label").hidden = on || $("tts_engine").value === "silero";                 // скорость регулируется только у Руслана
-  if (ready !== undefined) $("gvRow").dataset.ready = ready ? "1" : "";
-  $("gvNote").textContent = $("gvRow").dataset.ready ? "" : "нужен ключ Gemini";
-  const own = $("provider").value === "gemini";                   // у нейросети Gemini ключ тот же: второй раз не просим
-  $("gkRow").hidden = !on || own;
-  $("gemini_key").placeholder = $("gvRow").dataset.ready ? "ключ сохранён" : "вставь ключ";
+  if (!$("slBtn").disabled) $("slNote").textContent = $("slRow").dataset.ready === "1" ? "" : "нужна установка (~300 МБ)";
+  $("tts_rate").closest("label").hidden = engine === "silero";            // у Silero скорость не регулируется
 }
 $("tts_engine").onchange = () => showGeminiVoice();
 $("slBtn").onclick = async () => { $("slBtn").disabled = true; $("slNote").textContent = "Устанавливаю…"; await api().install_silero(); };
@@ -687,7 +674,7 @@ $("srvTest").onclick = async () => {
 };
 
 // ---- умный дом
-const KIND_NAMES = {vacuum: "Робот-пылесос", switch: "Розетка или лампа"};
+const KIND_NAMES = {vacuum: "Пылесос Roborock", vacuum_miot: "Пылесос Xiaomi / Dreame", switch: "Розетка или лампа"};
 async function loadHome() { renderHome(await api().home_list()); }
 function renderHome(items) {
   const box = $("homeList");
@@ -829,7 +816,7 @@ function refreshHints() {
     ? s.title + " не умеет распознавать речь. Выбери отдельный провайдер: Gemini или OpenAI." : "";
 }
 
-const FIX_TEXT = {key: "Ввести ключ", gemkey: "Ввести ключ", voice: "Скачать", wake: "Скачать", hotkey: "Изменить", mic: "Выбрать", vpn: "Открыть"};
+const FIX_TEXT = {key: "Ввести ключ", voice: "Открыть", wake: "Скачать", hotkey: "Изменить", mic: "Выбрать", vpn: "Открыть"};
 
 async function loadHealth() {
   try {
@@ -859,11 +846,10 @@ async function loadHealth() {
 function fixHealth(fix) {
   const go = id => { const e = $(id); if (!e) return; const tab = e.closest(".tab"); if (tab) openTab(tab.dataset.tab); const d = e.closest("details"); if (d) d.open = true; e.scrollIntoView({block: "center", behavior: "smooth"}); e.focus && e.focus(); };
   if (fix === "key") go("key");
-  else if (fix === "gemkey") { if ($("provider").value === "gemini") go("key"); else { showGeminiVoice(); go("gemini_key"); } }
   else if (fix === "hotkey") go("hotkey");
   else if (fix === "mic") go("input_device");
   else if (fix === "vpn") go("vpn_sub");
-  else if (fix === "voice") { $("dlBtn").click(); }
+  else if (fix === "voice") { go("tts_engine"); }
   else if (fix === "wake") { $("wakeState").textContent = "Скачиваю модель…"; api().download_wake(); }
 }
 
@@ -883,26 +869,23 @@ function fill(data) {
   step(() => $("silero_voice").replaceChildren(...(data.silero_voices || []).map(v => new Option(v.title, v.id))));
   step(() => { $("slRow").dataset.ready = data.silero_ready ? "1" : ""; });
   step(() => $("edge_voice").replaceChildren(...(data.edge_voices || []).map(v => new Option(v.title, v.id))));
-  step(() => $("gemini_voice").replaceChildren(...(data.gemini_voices || []).map(v => new Option(v.title, v.id))));
-  for (const f of ["provider", "stt_provider", "city", "user_name", "input_device", "tts_rate", "sensitivity", "tts_engine", "gemini_voice", "edge_voice", "silero_voice"]) set(f, data[f]);
-  step(() => showGeminiVoice(data.gemini_ready));
+  for (const f of ["provider", "stt_provider", "city", "user_name", "input_device", "tts_rate", "sensitivity", "tts_engine", "edge_voice", "silero_voice"]) set(f, data[f]);
+  step(() => showGeminiVoice());
   step(() => renderVpn(data.vpn));
   step(() => showTurbo(data.turbo));
-  step(() => { $("voiceRow").hidden = !!data.voice_ready; $("dlBtn").hidden = !!data.voice_ready; $("voiceState").textContent = data.voice_ready ? "Руслан" : "Руслан — не скачан (≈60 МБ)";
-    if (!$("dlBtn").disabled) $("dlNote").textContent = data.voice_ready ? "" : "Без голоса Джей отвечает только текстом. Нажми «Скачать» (нужен интернет)."; });
   tick("autostart", data.autostart);
   tick("voice_interrupt", data.voice_interrupt); set("hotkey", data.hotkey); tick("local_wake", data.local_wake);
   step(() => { const b = data.briefing || {}; tick("br_enabled", b.enabled); tick("st_track", (data.stats || {}).track !== false); $("br_status").textContent = b.status || ""; });
   step(() => { $("sensValue").textContent = data.sensitivity; });
   step(() => { $("ver").textContent = data.version ? "JΛY · версия " + data.version : ""; });
-  set("key", ""); set("stt_key", ""); set("gemini_key", "");
+  set("key", ""); set("stt_key", "");
   step(refreshHints);
 }
 
 function collect() {
   const data = {};
-  for (const f of ["provider", "stt_provider", "city", "user_name", "input_device", "tts_rate", "tts_engine", "gemini_voice", "edge_voice", "silero_voice", "key", "stt_key", "gemini_key"]) {
-    if (["provider", "stt_provider", "input_device", "tts_rate", "tts_engine", "gemini_voice", "edge_voice", "silero_voice"].includes(f) && !$(f).value) continue;      // пустой select не затирает настройку
+  for (const f of ["provider", "stt_provider", "city", "user_name", "input_device", "tts_rate", "tts_engine", "edge_voice", "silero_voice", "key", "stt_key"]) {
+    if (["provider", "stt_provider", "input_device", "tts_rate", "tts_engine", "edge_voice", "silero_voice"].includes(f) && !$(f).value) continue;      // пустой select не затирает настройку
     data[f] = $(f).value;
   }
   if (settings && data.provider !== settings.provider) data.model = "";            // другой сервис — своя модель по умолчанию
@@ -1031,7 +1014,6 @@ $("stt_provider").onchange = refreshHints;
 $("sensitivity").oninput = () => { $("sensValue").textContent = $("sensitivity").value; };
 $("sensitivity").onchange = () => api().save_settings({sensitivity: Number($("sensitivity").value)});
 $("input_device").onchange = () => api().save_settings({input_device: $("input_device").value});
-$("dlBtn").onclick = async () => { $("dlBtn").disabled = true; $("dlNote").textContent = "Скачиваю голос…"; await api().download_voice(); };
 $("br_now").onclick = async () => {
   const r = await api().briefing_now();
   $("result").textContent = r.ok ? "Готовлю сводку, смотри чат." : "Сейчас Джей занят, попробуй через минуту.";

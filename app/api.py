@@ -7,8 +7,7 @@ from pathlib import Path
 from providers.base import human_error
 from providers.catalog import SERVICES, STT_PROVIDERS
 from providers.stt import resolve_provider
-from voice import mic, piper, spotter
-from voice.gemini_tts import VOICES as GEMINI_VOICES
+from voice import mic, spotter
 from voice.edge import VOICES as EDGE_VOICES
 from voice import silero
 from voice.silero import SPEAKERS as SILERO_VOICES
@@ -66,18 +65,14 @@ class Api:
             "local_model": bool(self._safe(spotter.installed, False)) and bool(self._safe(spotter.package_available, False)),
             "voice_interrupt": bool(c.get("voice.barge_in", True)),
             "hotkey": c.get("voice.hotkey", "ctrl+alt+j") or "",
-            "voice_ready": bool(self._safe(piper.installed, [])),
             "turbo": bool(c.get("turbo", False)),
             "tts_rate": c.get("voice.tts_rate", "+8%"),
-            "tts_engine": c.get("voice.tts_engine", "edge"),
+            "tts_engine": c.get("voice.tts_engine", "silero"),
             "silero_voice": c.get("voice.silero_voice", "eugeny") or "eugeny",
             "silero_voices": [{"id": i, "title": t} for i, t in SILERO_VOICES],
             "silero_ready": bool(self._safe(silero.ready, False)),
             "edge_voice": c.get("voice.edge_voice", "ru-RU-DmitryNeural") or "ru-RU-DmitryNeural",
             "edge_voices": [{"id": i, "title": t} for i, t in EDGE_VOICES],
-            "gemini_voice": c.get("voice.gemini_voice", "Charon") or "Charon",
-            "gemini_voices": [{"id": i, "title": t} for i, t in GEMINI_VOICES],
-            "gemini_ready": bool(keys.get("gemini")),
             "on_top": bool(c.get("on_top")),
             "devices": self._safe(mic.devices, []),
             "services": [{"id": s.id, "title": s.title, "hint": s.hint, "has_key": bool(keys.get(s.id)),
@@ -108,29 +103,21 @@ class Api:
             add("key", "Нейросеть", "bad", str(e)[:140], "key")
         mic_ = a.mic_status
         add("mic", "Микрофон", "ok" if mic_.get("ok") else "bad", mic_.get("text") or ("Слышу" if mic_.get("ok") else "Микрофон недоступен"), "" if mic_.get("ok") else "mic")
-        ready = bool(self._safe(piper.installed, []))
-        engine = a.config.get("voice.tts_engine", "edge")
-        if engine == "silero":
-            if silero.ready():
-                add("voice", "Голос", "ok", "Silero (на компьютере)" if not a.voice._silero().failed else "Silero не запустился, говорит запасной голос", "")
-            else:
-                add("voice", "Голос", "warn", "Silero не установлен: нажми «Установить» в настройках голоса, пока говорит запасной", "voice")
-        elif engine == "edge":
-            edge = a.voice._edge()
+        engine = a.config.get("voice.tts_engine", "silero")
+        sil, edge = a.voice._silero(), a.voice._edge()
+        if engine != "edge" and sil.available():
+            add("voice", "Голос", "ok", "Silero (на компьютере)", "")
+        elif engine != "edge" and not silero.ready():
             if edge.available():
-                add("voice", "Голос", "ok", "Нейроголос Edge", "")
+                add("voice", "Голос", "warn", "Silero не установлен, пока говорит Edge. Нажми «Установить» в настройках голоса", "voice")
             else:
-                add("voice", "Голос", "warn", f"Edge временно недоступен ({edge.last_error or 'нет связи'}), говорит запасной голос", "")
-        elif engine == "gemini":
-            error = getattr(a.voice.gemini, "last_error", "")
-            if not a.keys.get("gemini"):
-                add("voice", "Голос", "warn", "Для голоса Gemini нужен ключ Gemini, пока говорит Руслан. Вставь ключ в «Голос» или выбери Руслана", "gemkey")
-            elif error:
-                add("voice", "Голос", "warn", f"Gemini временно недоступен ({error}), говорит Руслан", "")
-            else:
-                add("voice", "Голос", "ok", "Gemini", "")
+                add("voice", "Голос", "bad", "Голоса нет: установи Silero в настройках голоса", "voice")
+        elif engine != "edge":
+            add("voice", "Голос", "warn", f"Silero не запустился ({sil.failed or 'ошибка'}), говорит Edge" if edge.available() else f"Silero не запустился ({sil.failed or 'ошибка'})", "voice")
+        elif edge.available():
+            add("voice", "Голос", "ok", "Edge", "")
         else:
-            add("voice", "Голос", "ok" if ready else "warn", "Руслан готов" if ready else "Голос не скачан: Джей отвечает только текстом", "" if ready else "voice")
+            add("voice", "Голос", "warn" if sil.available() else "bad", f"Edge недоступен ({edge.last_error or 'нет связи'})" + (", говорит Silero" if sil.available() else ""), "")
         status = getattr(a.hotkeys, "status", "off")
         combo = (a.config.get("voice.hotkey", "ctrl+alt+j") or "").upper().replace("+", " + ")
         add("hotkey", "Горячая клавиша", {"ok": "ok", "off": "warn", "busy": "warn", "bad": "bad"}.get(status, "warn"),
@@ -173,7 +160,7 @@ class Api:
         try:
             c = a.config
             rows.append("провайдер: %s, модель: %s, голос: %s, турбо: %s, VPN: %s" % (
-                c.get("provider"), c.get("model") or "по умолчанию", c.get("voice.tts_engine", "edge"),
+                c.get("provider"), c.get("model") or "по умолчанию", c.get("voice.tts_engine", "silero"),
                 bool(c.get("turbo")), bool(c.get("vpn.enabled"))))
             rows.append("тайминги, мс: " + "; ".join(", ".join(f"{k} {v}" for k, v in r.items() if v is not None)
                                                       for r in list(a.controller.timings)[:5]))
@@ -362,29 +349,6 @@ class Api:
 
     def home_test(self, name):
         return self._app.home.run(str(name or ""), "status")
-
-    def download_voice(self):
-        """Докачка голоса Руслан в фоне; прогресс уходит в окно событием voice_dl."""
-        voice_id = piper.VOICE
-        emit = self._app.bridge.emit
-
-        def work():
-            last = [0]
-
-            def progress(done, total):
-                pct = int(done * 100 / total) if total else 0
-                if pct != last[0]:
-                    last[0] = pct
-                    emit("voice_dl", {"id": voice_id, "percent": pct})
-
-            try:
-                piper.download(voice_id, proxy=self._app.download_proxy(), progress=progress)
-                emit("voice_dl", {"id": voice_id, "done": True})
-            except Exception as e:
-                emit("voice_dl", {"id": voice_id, "error": str(e)[:200]})
-
-        threading.Thread(target=work, daemon=True, name="voice-download").start()
-        return True
 
     def install_silero(self):
         """Установка Silero в фоне: torch (pip) и модель. Прогресс уходит событием silero_dl."""

@@ -20,7 +20,7 @@ def test_version_format_and_changelog():
 
 def test_requirements_cover_installer_check():
     reqs = (ROOT / "app" / "requirements.txt").read_text(encoding="utf-8").lower()
-    for pkg in ("httpx", "sounddevice", "webrtcvad", "piper", "pywebview", "pystray", "pyyaml", "numpy", "pillow", "comtypes", "pycaw"):
+    for pkg in ("httpx", "sounddevice", "webrtcvad", "edge-tts", "pywebview", "pystray", "pyyaml", "numpy", "pillow", "comtypes", "pycaw"):
         assert pkg in reqs, pkg
 
 

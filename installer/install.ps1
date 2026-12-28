@@ -494,6 +494,10 @@ $work = {
             # Настройки пользователя лежат в data\settings.json, а config.yaml - значения по умолчанию: берём новый, прежний кладём рядом
             [IO.File]::WriteAllBytes("$JayHome\app\config.yaml.old", $oldConfig)
         }
+        if (Test-Path "$Source\extra\xray.exe") {
+            New-Item -ItemType Directory -Force -Path "$JayHome\data\xray" | Out-Null
+            if (-not (Test-Path "$JayHome\data\xray\xray.exe")) { Copy-Item "$Source\extra\xray.exe" "$JayHome\data\xray\xray.exe" -Force }
+        }
         Copy-Item "$Source\installer\uninstall.ps1", "$Source\installer\uninstall.vbs", "$Source\installer\setup_assets.py", "$Source\installer\Jay.cs" $JayHome -Force
 
         $proxyArg = ''

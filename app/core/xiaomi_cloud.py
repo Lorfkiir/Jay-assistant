@@ -96,8 +96,10 @@ def guess_kind(model: str) -> str:
     low = (model or "").lower()
     if "roborock.vacuum" in low or "rockrobo.vacuum" in low:
         return "vacuum"
+    if low.startswith(("dreame.vacuum", "xiaomi.vacuum")):
+        return "vacuum_miot"
     if any(w in low for w in VACUUM_WORDS):
-        return ""                                                          # Dreame, Viomi и другие роботы говорят на другом наречии: пока вручную нельзя
+        return ""                                                          # Viomi и другие роботы говорят на другом наречии: пока вручную нельзя
     if any(w in low for w in SWITCH_WORDS):
         return "switch"
     return ""
@@ -132,7 +134,12 @@ class Cloud:
         if second.get("code") != 0:
             if second.get("notificationUrl"):
                 raise NeedsApproval(second["notificationUrl"])
-            raise CloudError("Xiaomi не принял логин или пароль" if second.get("code") in (70016, 70002) else f"Вход не удался (код {second.get('code')})")
+            code = second.get("code")
+            if second.get("captchaUrl") or code == 87001:
+                raise CloudError("Xiaomi требует капчу. Один раз войди в аккаунт в браузере на account.xiaomi.com, пройди проверку и повтори. "
+                                 "Если не помогает, добавь устройство вручную по токену")
+            raise CloudError({70016: "Неверный пароль Xiaomi", 70002: "Такого аккаунта Xiaomi нет: логин это ID, почта или номер телефона",
+                              81003: "Xiaomi просит подтвердить вход по коду"}.get(code, f"Вход не удался (код {code}: {str(second.get('desc') or '')[:60]})"))
         if not second.get("location") or not second.get("ssecurity"):
             raise NeedsApproval(second.get("notificationUrl") or "https://account.xiaomi.com")
         self.ssecurity, self.user_id = second["ssecurity"], str(second.get("userId", ""))

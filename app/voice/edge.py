@@ -14,7 +14,7 @@ import time
 import numpy as np
 
 from . import sounds
-from .gemini_tts import resample
+from .sounds import resample
 
 log = logging.getLogger("tts.edge")
 
@@ -93,4 +93,4 @@ class EdgeVoice:
             self._block(SHORT_PAUSE, "Edge ответил без звука")
             raise EdgeUnavailable(self.last_error)
         self.last_error = ""
-        return resample(samples, 24000)
+        return resample(samples, 24000, sounds.RATE)

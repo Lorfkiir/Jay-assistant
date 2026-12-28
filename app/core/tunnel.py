@@ -34,6 +34,7 @@ from .util import BELOW_NORMAL, IS_WINDOWS, NO_WINDOW, read_json, run, write_jso
 log = logging.getLogger("tunnel")
 
 PROBE_URL = "https://cp.cloudflare.com/generate_204"     # 204 без тела; тот же адрес проверяют сами клиенты VPN
+PROBE_URLS = (PROBE_URL, "https://www.gstatic.com/generate_204")
 PROBE_TIMEOUT = 6.0
 WATCH = 180.0                 # как часто проверять, что выбранный сервер жив (одним лёгким запросом)
 RETRY = 25.0                  # повтор после неудачи
@@ -122,14 +123,16 @@ def port_listening(port: int) -> bool:
 
 
 def probe_route(route: str):
-    """Настоящий запрос через локальный вход: миллисекунды или None. Так проверяется весь путь до интернета."""
-    started = time.monotonic()
-    try:
-        with httpx.Client(proxy=route, trust_env=False, timeout=PROBE_TIMEOUT) as client:
-            if client.get(PROBE_URL).status_code in (200, 204):
-                return int((time.monotonic() - started) * 1000)
-    except Exception:
-        pass
+    """Настоящий запрос через локальный вход: миллисекунды или None. Так проверяется весь путь до интернета.
+    Адресов два: если провайдер или сервер режет один из них, второй всё равно покажет, что туннель жив."""
+    for url in PROBE_URLS:
+        started = time.monotonic()
+        try:
+            with httpx.Client(proxy=route, trust_env=False, timeout=PROBE_TIMEOUT) as client:
+                if client.get(url).status_code in (200, 204):
+                    return int((time.monotonic() - started) * 1000)
+        except Exception:
+            continue
     return None
 
 
@@ -352,7 +355,7 @@ class Tunnel:
         try:
             return self.downloader(self.request, self.folder)
         except Exception as e:
-            raise RuntimeError(f"не удалось скачать xray с GitHub ({str(e)[:120]}). Включи обычный VPN на время первой загрузки "
+            raise RuntimeError(f"не удалось скачать xray ({str(e)[:120]}). Переустанови Джея через Jay-Setup.exe (xray внутри) "
                                f"или положи xray.exe в папку {self.folder}") from e
 
     def _kill_stale(self):

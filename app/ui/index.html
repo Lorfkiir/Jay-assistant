@@ -148,15 +148,11 @@
       <section class="tab" data-tab="voice" role="tabpanel" hidden>
         <h6 class="gh">Как Джей говорит</h6>
         <div class="group">
-          <label class="r"><span>Голос</span><select id="tts_engine"><option value="silero">Silero · на компьютере, быстрый</option><option value="edge">Нейроголос Edge · через интернет</option><option value="gemini">Gemini · через ключ</option><option value="piper">Руслан · без интернета</option></select></label>
+          <label class="r"><span>Голос</span><select id="tts_engine"><option value="silero">Silero · на компьютере, быстрый</option><option value="edge">Edge · через интернет</option></select></label>
           <div class="r" id="slRow" hidden><span>Голос Silero<small id="slNote"></small></span><select id="silero_voice"></select><button type="button" id="slBtn" class="link" hidden>Установить</button></div>
           <label class="r" id="evRow" hidden><span>Голос</span><select id="edge_voice"></select></label>
-          <label class="r" id="gvRow" hidden><span>Голос Gemini<small id="gvNote"></small></span><select id="gemini_voice"></select></label>
-          <label class="r" id="gkRow" hidden><span>Ключ Gemini</span><input id="gemini_key" type="password" autocomplete="off" placeholder="вставь ключ"></label>
-          <div class="r" id="voiceRow" hidden><span>Руслан<small id="voiceState"></small></span><button type="button" id="dlBtn" class="link" hidden>Скачать</button></div>
           <label class="r"><span>Скорость речи</span><select id="tts_rate"><option value="-10%">Медленнее</option><option value="+0%">Обычная</option><option value="+8%">Чуть быстрее</option><option value="+18%">Быстро</option></select></label>
         </div>
-        <p class="foot" id="dlNote"></p>
 
         <h6 class="gh">Как Джей слушает</h6>
         <div class="group">
@@ -221,7 +217,7 @@
         <h6 class="gh">Добавить вручную</h6>
         <div class="group" id="homeBox">
           <label class="r"><span>Название</span><input id="hm_name" placeholder="Пылесос" autocomplete="off"></label>
-          <label class="r"><span>Тип</span><select id="hm_kind"><option value="vacuum">Робот-пылесос</option><option value="switch">Розетка или лампа</option></select></label>
+          <label class="r"><span>Тип</span><select id="hm_kind"><option value="vacuum">Пылесос Roborock</option><option value="vacuum_miot">Пылесос Xiaomi / Dreame</option><option value="switch">Розетка или лампа</option></select></label>
           <label class="r"><span>Адрес в сети</span><input id="hm_ip" placeholder="192.168.1.50" inputmode="decimal" autocomplete="off"></label>
           <label class="r"><span>Токен</span><input id="hm_token" type="password" placeholder="32 символа" spellcheck="false" autocomplete="off"></label>
           <div class="r"><small id="hmMsg"></small><span class="actions"><button type="button" class="link" id="hmAdd">Добавить</button></span></div>

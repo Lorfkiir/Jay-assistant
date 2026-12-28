@@ -8,8 +8,11 @@ from .text import fold
 
 log = logging.getLogger("home")
 
-KINDS = {"vacuum": "Робот-пылесос", "switch": "Розетка или лампа"}
-KIND_WORDS = {"vacuum": ("пылесос", "робот", "уборщик"), "switch": ("розетк", "ламп", "свет", "торшер")}
+KINDS = {"vacuum": "Робот-пылесос Roborock", "vacuum_miot": "Робот-пылесос Xiaomi / Dreame", "switch": "Розетка или лампа"}
+KIND_WORDS = {"vacuum": ("пылесос", "робот", "уборщик"), "vacuum_miot": ("пылесос", "робот", "уборщик"), "switch": ("розетк", "ламп", "свет", "торшер")}
+MIOT_STATES = {1: "убирает", 2: "ждёт", 3: "на паузе", 4: "ошибка", 5: "едет на станцию", 6: "заряжается", 7: "собирает пыль", 8: "моет", 9: "сушит"}
+# MIoT-пылесосы (Xiaomi, Dreame): действия siid/aiid
+MIOT_ACTIONS = {"start": (2, 1), "stop": (2, 2), "pause": (2, 2), "home": (3, 1), "find": (7, 1)}
 VACUUM_STATES = {1: "запускается", 2: "не на станции", 3: "ждёт", 5: "убирает", 6: "возвращается на станцию", 7: "на пульте", 8: "заряжается",
                  9: "проблема с зарядкой", 10: "на паузе", 11: "точечная уборка", 12: "ошибка", 14: "обновляется", 15: "едет к станции",
                  16: "едет в точку", 17: "уборка зоны", 18: "уборка комнаты"}
@@ -130,6 +133,21 @@ class Home:
                 error = e
         raise error or MiioError("устройство не поддерживает включение")
 
+    @staticmethod
+    def _miot_vacuum(dev, name, action) -> str:
+        if action in MIOT_ACTIONS:
+            siid, aiid = MIOT_ACTIONS[action]
+            res = dev.call("action", {"did": f"call-{siid}-{aiid}", "siid": siid, "aiid": aiid, "in": []})
+            if isinstance(res, dict) and res.get("code", 0) != 0:
+                raise MiioError(f"пылесос не принял команду (код {res.get('code')})")
+            return {"start": "Поехал убирать.", "stop": "Остановил уборку.", "pause": "Поставил на паузу.", "home": "Еду на станцию.",
+                    "find": "Подаю сигнал."}[action]
+        if action == "status":
+            res = dev.call("get_properties", [{"did": "st", "siid": 2, "piid": 1}, {"did": "bt", "siid": 3, "piid": 1}])
+            vals = {r.get("did"): r.get("value") for r in (res if isinstance(res, list) else []) if isinstance(r, dict) and r.get("code", 0) == 0}
+            return f"«{name}»: {MIOT_STATES.get(vals.get('st'), 'состояние неизвестно')}, заряд {vals.get('bt', '?')}%."
+        return "Для этого пылесоса есть: start, stop, pause, home, find, status."
+
     def _act(self, dev, d, action, level) -> str:
         name = d["name"]
         if d.get("kind") == "switch":
@@ -139,6 +157,8 @@ class Home:
             if action == "status":
                 return f"«{name}» {self._switch_state(dev)}."
             return "Для розетки и лампы есть on и off."
+        if d.get("kind") == "vacuum_miot":
+            return self._miot_vacuum(dev, name, action)
         if action in ACTIONS["vacuum"]:
             dev.call(ACTIONS["vacuum"][action])
             return {"start": "Поехал убирать.", "stop": "Остановил уборку.", "pause": "Поставил на паузу.", "home": "Еду на станцию.",

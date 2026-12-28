@@ -1,6 +1,6 @@
 """Озвучка.
 
-Один фоновый цикл asyncio, голос Руслан (Piper, локально),
+Один фоновый цикл asyncio, нейроголоса Silero (локально) и Edge (интернет),
 синтез следующих предложений идёт параллельно с воспроизведением, у каждого предложения повторы,
 сбой одного предложения не отменяет остальные. Звук играет через один открытый выходной поток.
 """
@@ -200,12 +200,11 @@ def tidy(samples, rate=sounds.RATE):
 
 class Engine:
     """Синтез речи. submit() сразу возвращает Future с (samples, rate).
-    Голоса: Edge (нейроголос Microsoft, бесплатно и без лимитов), Gemini (облако, ключ пользователя) и Руслан (локальный Piper).
-    Порядок при выборе Edge: Edge, Gemini (если есть ключ), Руслан. Если выбранный недоступен, говорит следующий."""
+    Два нейроголоса: Silero (локально, на компьютере) и Edge (Microsoft, через интернет, без ключа и лимитов).
+    Выбранный в настройках говорит первым, второй подстраховывает, если первый не готов или упал."""
 
-    def __init__(self, config, net=None, folder=None, concurrency=3, piper=None, keys=None, gemini=None, edge=None, silero=None):
-        self.config, self.net, self.piper, self.keys, self.gemini, self.edge = config, net, piper, keys, gemini, edge
-        self.silero = silero
+    def __init__(self, config, net=None, folder=None, concurrency=3, keys=None, silero=None, edge=None):
+        self.config, self.net, self.keys, self.silero, self.edge = config, net, keys, silero, edge
         self.folder = folder or paths.CACHE
         self.concurrency = concurrency
         self.loop = None
@@ -213,6 +212,7 @@ class Engine:
         self.memory = collections.OrderedDict()
         self.fail_streak = 0
         self.last_kind = ""
+        self.last_error = ""
         self.latency = collections.deque(maxlen=3)
         self._ready = threading.Event()
         self._lock = threading.Lock()
@@ -233,33 +233,18 @@ class Engine:
         self.loop.run_forever()
 
     def submit(self, text: str, prefer=None) -> concurrent.futures.Future:
-        """prefer: "piper" — говорить только Русланом; "gemini" или None — как выбрано в настройках."""
+        """prefer: вид голоса, выбранный на начало реплики (держится всю реплику, чтобы голос не прыгал)."""
         self.start()
         return asyncio.run_coroutine_threadsafe(self._run(text, prefer), self.loop)
 
     def primary(self) -> str:
-        """Каким голосом начать реплику. Выбирается один раз на весь ответ, чтобы голос не прыгал между предложениями."""
         order = self.choose()
-        return order[0][0] if order else "piper"
+        return order[0][0] if order else ""
 
     def synth(self, text: str, timeout=30):
         return self.submit(text).result(timeout)
 
     # -- выбор голоса
-    def _piper(self):
-        if self.piper is None:
-            from .piper import Piper
-
-            self.piper = Piper(sounds.RATE)
-        return self.piper
-
-    def _gemini(self):
-        if self.gemini is None:
-            from .gemini_tts import GeminiVoice
-
-            self.gemini = GeminiVoice(self.net, self.keys, self.config)
-        return self.gemini
-
     def _silero(self):
         if self.silero is None:
             from .silero import Silero
@@ -275,24 +260,17 @@ class Engine:
         return self.edge
 
     def choose(self, prefer=None):
-        """-> [(вид, id голоса)] по порядку попыток: Gemini (если выбран и доступен), затем Руслан (если скачан)."""
-        order = []
-        engine = self.config.get("voice.tts_engine", "edge")
-        if prefer != "piper" and engine == "silero" and self._silero().available():
-            from .silero import DEFAULT_SPEAKER
+        """-> [(вид, id голоса)] по порядку попыток: выбранный голос, затем второй."""
+        from .edge import DEFAULT_VOICE as EDGE_VOICE
+        from .silero import DEFAULT_SPEAKER
 
-            order.append(("silero", self.config.get("voice.silero_voice", DEFAULT_SPEAKER) or DEFAULT_SPEAKER))
-        if prefer != "piper" and engine in ("edge", "silero"):
-            from .edge import DEFAULT_VOICE as EDGE_VOICE
-
-            if self._edge().available():
-                order.append(("edge", self.config.get("voice.edge_voice", EDGE_VOICE) or EDGE_VOICE))
-        if prefer != "piper" and engine in ("edge", "gemini") and self.net is not None and self.keys is not None:
-            from .gemini_tts import DEFAULT_VOICE
-
-            if self._gemini().available():
-                order.append(("gemini", self.config.get("voice.gemini_voice", DEFAULT_VOICE) or DEFAULT_VOICE))
-        return order + [("piper", v) for v in self._piper().voices()[:1]]
+        kinds = {"silero": (self._silero, self.config.get("voice.silero_voice", DEFAULT_SPEAKER) or DEFAULT_SPEAKER),
+                 "edge": (self._edge, self.config.get("voice.edge_voice", EDGE_VOICE) or EDGE_VOICE)}
+        first = "edge" if self.config.get("voice.tts_engine", "silero") == "edge" else "silero"
+        names = [first] + [k for k in kinds if k != first]
+        if prefer in kinds:                      # реплика уже начата этим голосом
+            names = [prefer] + [k for k in names if k != prefer]
+        return [(k, kinds[k][1]) for k in names if kinds[k][0]().available()]
 
     def tempo(self):
         return self.config.get("voice.tts_rate", "+8%") or "+8%"
@@ -305,7 +283,8 @@ class Engine:
         order = self.choose(prefer)
         if not order:
             self.fail_streak += 1
-            raise RuntimeError("нет голоса: скачай голос Руслан или выбери Gemini в настройках")
+            self.last_error = "ни один голос не готов"
+            raise RuntimeError("нет голоса: установи Silero в настройках (Голос) или проверь интернет для Edge")
         key = (order[0], self.tempo(), text)
         if key in self.memory:
             return self.memory[key]
@@ -317,27 +296,16 @@ class Engine:
         async with self.sem:
             for kind, voice in order:
                 try:
+                    started = time.monotonic()
                     if kind == "silero":                    # локально: отдельный поток модели
                         job = self._silero().synth(speakable(text), voice)
                         samples = await asyncio.wait_for(asyncio.wrap_future(job), 25)
-                    elif kind == "edge":
+                    else:                                   # сеть: в отдельном потоке, чтобы не блокировать цикл озвучки
                         samples = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
                             None, self._edge().synth, speakable(text), voice, self.tempo()), 14)
-                    elif kind == "gemini":                    # сеть: в отдельном потоке, чтобы не блокировать цикл озвучки
-                        started = time.monotonic()
-                        try:
-                            samples = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
-                                None, self._gemini().synth, speakable(text), voice), 14)
-                        except asyncio.TimeoutError:
-                            self._gemini()._block(10.0, "Gemini не ответил вовремя")      # короткая пауза: следующая реплика снова пробует Gemini
-                            raise
-                        spent = time.monotonic() - started
-                        log.info("Gemini: %d символов за %.2f с", len(text), spent)
-                    else:
-                        job = self._piper().synth(speakable(text), voice, self.tempo())
-                        samples = await asyncio.wait_for(asyncio.wrap_future(job), 25)
+                    log.info("%s: %d символов за %.2f с", kind, len(text), time.monotonic() - started)
                     result = (tidy(samples), sounds.RATE)
-                    self.fail_streak, self.last_kind = 0, kind
+                    self.fail_streak, self.last_kind, self.last_error = 0, kind, ""
                     if (kind, voice) == order[0]:                 # результат запасного голоса не выдаём за основной
                         self.memory[key] = result
                     while len(self.memory) > 48:
@@ -350,18 +318,22 @@ class Engine:
                     return result
                 except asyncio.CancelledError:
                     raise
+                except asyncio.TimeoutError as e:
+                    last = TimeoutError(f"{kind} не ответил вовремя")
+                    log.warning("синтез %s: таймаут", kind)
+                    if kind == "edge":
+                        self._edge()._block(10.0, "Edge не ответил вовремя")
                 except Exception as e:
                     last = e
                     log.warning("синтез %s: %s: %s", kind, type(e).__name__, e)
         self.fail_streak += 1
+        self.last_error = f"{type(last).__name__}: {str(last)[:120]}"
         raise last
 
     def warm(self):
-        """Заранее открыть соединение с Gemini, если он выбран (ускоряет первую фразу)."""
-        if self.config.get("voice.tts_engine", "edge") == "silero" and self._silero().available():
+        """Заранее загрузить модель Silero (первая реплика без паузы на разогрев)."""
+        if self._silero().available():
             threading.Thread(target=self._silero().warm, daemon=True, name="silero-warm").start()
-        if self.config.get("voice.tts_engine", "edge") in ("gemini", "edge") and self.net is not None and self.keys is not None:
-            self._gemini().warm()
 
     def prepare_cache(self):
         """Прогрев: загрузка модели и короткие фразы, чтобы первый ответ звучал сразу."""
@@ -454,8 +426,9 @@ class Speech:
                 except Exception as e:
                     self._fail(e)
                     continue
-                if self.kind in ("gemini", "edge", "silero") and getattr(self.engine, "last_kind", self.kind) == "piper":
-                    self.kind = "piper"           # Gemini споткнулся: остаток реплики говорит Руслан, без возврата туда-сюда
+                last = getattr(self.engine, "last_kind", "")
+                if last and self.kind and last != self.kind:
+                    self.kind = last              # основной голос споткнулся: остаток реплики говорит запасной, без возврата туда-сюда
                 try:
                     if out is None:
                         out = self.player.open(rate)

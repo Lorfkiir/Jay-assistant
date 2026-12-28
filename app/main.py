@@ -511,7 +511,7 @@ class App:
 
         if data.get("tts_rate") and _re.fullmatch(r"[+-]\d{1,3}%", str(data["tts_rate"]).strip()):      # мусор вроде «быстро» ломал бы синтез
             self.config.set("voice.tts_rate", str(data["tts_rate"]).strip())
-        if data.get("tts_engine") in ("piper", "gemini", "edge", "silero"):
+        if data.get("tts_engine") in ("edge", "silero"):
             self.config.set("voice.tts_engine", data["tts_engine"])
             from voice.edge import VOICES as _EV
 
@@ -521,8 +521,6 @@ class App:
                 self.config.set("voice.silero_voice", data["silero_voice"])
             if data.get("edge_voice") in {i for i, _ in _EV}:
                 self.config.set("voice.edge_voice", data["edge_voice"])
-            if data.get("gemini_voice"):
-                self.config.set("voice.gemini_voice", str(data["gemini_voice"]))
             threading.Thread(target=self.voice.warm, daemon=True, name="tts-warm").start()   # первая фраза без рукопожатия
         if "input_device" in data and data["input_device"] != self.config.get("voice.input_device", ""):
             self.config.set("voice.input_device", data["input_device"])
@@ -690,13 +688,9 @@ class App:
             self.bridge.emit("chat", {"role": "error",
                                       "text": "Нет ключа API. Открой настройки (шестерёнка) и вставь ключ."})
         try:
-            from voice import piper
-
-            engine = self.config.get("voice.tts_engine", "edge")
-            gemini_voice = engine in ("edge", "silero") or (engine == "gemini" and bool(self.keys.get("gemini")))
-            if not piper.installed() and not gemini_voice:         # есть Gemini-голос с ключом — молчать нечего
+            if not self.voice.choose():
                 self.bridge.emit("chat", {"role": "error", "text": "Голос не готов: пока Джей отвечает только текстом. "
-                                          "Настройки → Голос → «Скачать»."})
+                                          "Настройки → Голос → «Установить»."})
         except Exception:
             log.exception("проверка голоса")
         webview.start(private_mode=False, storage_path=str(paths.DATA / "webview"))

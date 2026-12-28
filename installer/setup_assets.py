@@ -7,7 +7,7 @@ sys.path.insert(0, str(home / "app"))
 
 import importlib  # noqa: E402
 
-for name in ("webrtcvad", "sounddevice", "piper", "httpx", "h2", "socks", "socksio",
+for name in ("webrtcvad", "sounddevice", "edge_tts", "miniaudio", "httpx", "h2", "socks", "socksio",
              "webview", "pystray", "yaml", "numpy", "PIL", "comtypes", "pycaw"):
     importlib.import_module(name)
     print("модуль", name, "ok")
@@ -23,25 +23,23 @@ icon_image("DIALOG", 256).save(home / "jay.ico", sizes=[(16, 16), (32, 32), (48,
 sounds.generate()
 config = Config()
 
-# нейронный голос: скачивается один раз, при обновлении остаётся на месте. Сбой здесь не фатален:
-# Голос Руслан можно докачать в настройках.
-from voice import piper  # noqa: E402
+# локальный нейроголос Silero: библиотека torch и модель (~300 МБ) ставятся один раз. Сбой не фатален:
+# пока говорит Edge, а Silero можно доустановить в настройках.
+from voice import silero  # noqa: E402
 
 proxy = ""
 if config.get("proxy", ""):
     from core.net import normalize_proxy  # noqa: E402
 
     proxy = normalize_proxy(config.get("proxy", ""))
-for voice_id in (piper.VOICE,):
-    if voice_id in piper.installed():
-        print("голос", voice_id, "уже есть")
-        continue
-    try:
-        piper.download(voice_id, proxy=proxy,
-                       progress=lambda d, t: print(f"\rголос {voice_id}: {d * 100 // t if t else 0}%", end="", flush=True))
-        print("\nголос", voice_id, "скачан")
-    except Exception as e:
-        print("\nголос не скачан:", e)
+try:
+    if silero.ready():
+        print("голос Silero уже есть")
+    else:
+        silero.setup(lambda stage, pct: print(f"\rSilero, {stage}: {pct}%", end="", flush=True), proxy=proxy)
+        print("\nголос Silero установлен")
+except Exception as e:
+    print("\nSilero не установлен:", e)
 try:
     done = Engine(config).prepare_cache()
     print(f"фраз в кэше: {done} из {len(CACHED_PHRASES)}")
